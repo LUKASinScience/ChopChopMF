@@ -143,6 +143,10 @@ Single tools solve single questions; these chain a few together for the question
     2. **Crop Structure**: remove them, keeping only the well-predicted domain of interest.
     3. **Foldseek Analysis**: search with the cropped domain - cleaner input means more precise structural hits (see the tip in that section).
 
+??? example "From result to figure"
+    1. Find what you need with ChopChopMF (an interface, a disulfide, a motif, a domain) and select or color it in the 3D view.
+    2. **[FigureStyle](https://lukasinscience.github.io/ChimeraX-FigureStyle/)** (also on the [ChimeraX Toolshed](https://cxtoolshed.rbvi.ucsf.edu/apps/chimeraxfigurestyle)) applies a named style template - lighting, cartoon style, density map display, symmetry views - and saves the image.
+
 ### :material-vector-line: 1. Alignment
 Tools to visualize mutations and conservation directly on the 3D structure.
 
@@ -422,14 +426,14 @@ A platform for both inexperienced and advanced users to analyze complexes effici
 
 === "1. Contacts"
 
-    !!! warning "Only one Model can be opened in ChimeraX for evaluating the PAE Contacts!"
-        Be aware that only one model/prediction of AlphaFold2 or AlphaFold3 can be opened. Besides the .pdb or .cif structure file you also need the matching .json file from the prediction!
+    !!! info "Several predictions can be open at once"
+        Open as many predicted complexes as you like - pick which one to work with from the **Model:** dropdown in this tab. Each still needs its own matching `.json` file from its own prediction.
 
     **How to use it:**
 
-    1. Open your predicted complex (e.g. an AlphaFold-Multimer `.cif`) — it must be the *only* open model.
-    2. Click **Load .json file** and select the matching PAE `.json` from the same prediction (AlphaFold DB, AlphaFold3, or ColabFold format are all supported). ChopChopMF links the file directly to the open model and confirms it was loaded successfully.
-    3. Click **↻ Refresh model list**, then select the two chains you want to check for contacts, e.g. chain `A` and chain `B`.
+    1. Open your predicted complex (e.g. an AlphaFold-Multimer `.cif`) — opening more than one at a time is fine, just pick the one you want from **Model:** below.
+    2. Click **Load .json file** and select the matching PAE `.json` from the same prediction (AlphaFold DB, AlphaFold3, or ColabFold format are all supported). ChopChopMF links the file directly to the selected model and confirms it was loaded successfully.
+    3. Click **↻ Refresh model list**, pick the right structure from **Model:**, then select the two chains you want to check for contacts, e.g. chain `A` and chain `B`.
     4. Set the **contact distance** cutoff — `5` Å is a good starting point; avoid going above `8` Å, since protein-protein interactions further apart than that are unlikely to be real contacts.
     5. Optionally tick **Limit to residue pairs with PAE ≤** and set a value — `12` Å is the default and a common convention for a *confident* contact (a distance of `8` Å combined with a max PAE of `12` Å is a widely used definition of a high-confidence interface).
     6. Click **ChopChop PAE**. ChopChopMF draws pseudobonds between residue pairs that pass the distance (and, if enabled, PAE) cutoff.
@@ -445,8 +449,11 @@ A platform for both inexperienced and advanced users to analyze complexes effici
         - **pDockQ** with a colored badge (Bryant, Pozzati & Elofsson, 2022): green = high confidence (> 0.5), amber = weak/medium (0.23–0.5), red = poor (< 0.23). **Select contacts** selects and highlights the contact residues as sticks. Note: pDockQ is derived from contact count and pLDDT only — it does not read the PAE matrix, despite living in this PAE-focused tool.
         - **Buried area**, computed with ChimeraX's own built-in `measure buriedarea` — shown as a plain number, since there's no universal "good/bad" cutoff for it in the literature. Also contact-geometry-based, not PAE-based.
         - **H-bonds**, computed with ChimeraX's own built-in `hbonds`. **Select H-bonds** selects them and colors each one by its own length — green = shorter/stronger, red = longer/weaker within the found set. Also not PAE-based.
+        - **mpDockQ** (Bryant, Pozzati, Zhu, Shenoy, Kundrotas & Elofsson, 2022) — a refit of pDockQ's own formula for large (10-30 chain) assemblies; shown as a plain number, since its own paper doesn't define fixed confidence bands the way pDockQ's does.
+        - **Salt bridges** (Barlow & Thornton, 1983): a charged Arg/Lys/His side-chain nitrogen within 4 Å of an Asp/Glu side-chain oxygen, on either side of the interface. **Select salt bridges** selects the residues involved.
         - **LIS / cLIS / iLIS** (Kim et al., 2024) once a PAE `.json` is loaded, with iLIS ≥ 0.223 badged as a high-confidence interaction. **Select confident pairs** selects only the residues involved in a cLIS-qualifying pair (PAE ≤ 12 Å and Cβ–Cβ distance ≤ 8 Å) — the residues actually responsible for a high iLIS.
-        - **ipSAE (d0chn)** (Dunbrack, [github.com/DunbrackLab/IPSAE](https://github.com/DunbrackLab/IPSAE)) once a PAE `.json` is loaded — shown as a plain number, since there's no established confidence threshold specifically for this fixed chain-length variant (only the adaptive full ipSAE metric has one, and it isn't implemented here).
+        - **ipSAE (d0chn / d0dom / d0res)** (Dunbrack, [github.com/DunbrackLab/IPSAE](https://github.com/DunbrackLab/IPSAE)) once a PAE `.json` is loaded — the fixed chain-length, adaptive-interface-size, and per-residue variants respectively. Shown as plain numbers, since there's no established confidence threshold for any of the three specifically (only the adaptive full ipSAE metric as originally packaged has one, and that packaging isn't reproduced here).
+        - **pDockQ2** (Zhu, Shenoy, Kundrotas & Elofsson, 2023) once a PAE `.json` is loaded — a refit of pDockQ that also reads the PAE matrix (unlike pDockQ itself); shown as a plain number, same reasoning as mpDockQ above.
         - **Contact PAE**, once a PAE `.json` is loaded — the *actual* PAE value (Å), not a derived score: for each contact residue, the real PAE reading to its partner chain averaged over its contacts, using the same direction ChimeraX itself uses to color the PAE contact pseudobonds in Tab 1. Shown as the average over all contact residues, colored on the same blue-to-white scale as the PAE Matrix plot. Roughly ≤12 Å is confident (Tab 1's own default contact cutoff), values near/above 20 Å are uncertain. The per-residue values (not just this average) are recorded on each contact residue and show up individually, color-coded, in Investigate.
     3. Click **Deselect** to clear the selection and reset any highlighted residues back to a neutral color, **Open residue table** to inspect the current selection (chain, residue number, name, pLDDT) in a sortable, exportable popup, or **Export scores as CSV…** to save the aggregate values for a spreadsheet or lab notebook.
 
@@ -612,12 +619,14 @@ The **Annotations file** row under the model picker shows where notes and comput
 
     A full residue table only really works in a big window, so this tab is just a launcher - click **Open Chart** for every residue of the selected model at once, with:
 
+    - A **Health Check** summary at the top - a one-glance verdict before digging into the full table: mean pLDDT + % confident residues, the interface pDockQ/iLIS badge if PAE Analysis has run, a count of Cell Biology hits, and how many of the 6 tool categories have been run on this model at all. Only shows what's actually been computed - no row appears until the underlying analysis has run, and every badge reuses the exact same citable thresholds shown elsewhere (no new color scheme invented for this summary).
+    - If PAE data is loaded, one extra row **per PAE-based domain** - "which parts of the protein have what pLDDT," not just the one whole-protein average above. Domains are found automatically (Croll's `pae_to_domains` method: residues that stay mutually confident in the PAE matrix cluster into the same pseudo-rigid unit - not necessarily contiguous in sequence, and can span more than one chain) whenever Health Check runs on a model with PAE loaded; a single domain covering the whole model isn't shown separately, since that's the same information the plain pLDDT row already gives. A **"Color by PAE domain"** button next to Generate Report… colors each domain a different color in the 3D view - useful for seeing at a glance which parts of a big AlphaFold-Multimer prediction move together as one trusted rigid unit vs. which are independently or poorly predicted. The domain number is also written as a residue attribute (`chopchop_pae_domain`), so it shows up as a normal Chart column too.
     - Its own **Model** selector at the top - independent of the Residue tab's, so you can flip the Chart between any open model without disturbing whatever's selected in the background window, useful for comparing two models side by side (open the Chart twice, pick a different model in each).
     - A **search box** that filters the table to residue numbers containing what you type (e.g. `117`), live as you type - clear it to see every residue again.
     - **pLDDT**, always shown and color-coded (red/orange/yellow/blue, the same confidence bands ChimeraX itself uses) - straight from the structure, no other tool needs to have run first. **Interface pDockQ** and **PAE iLIS** are color-coded too, wherever set (same citable green/amber/red badge as PAE Analysis's Scores tab), and **PAE (Å)** is color-coded on the same continuous blue-to-white scale as the PAE Matrix plot. Only columns named **PAE …** actually read the PAE matrix itself (LIS/cLIS/iLIS, ipSAE, the cLIS contact flag, and PAE (Å)) - **Interface pDockQ/Buried area/H-bonds/contact** are contact-geometry- and pLDDT-based and don't depend on PAE at all, despite living in the same tool. All of pDockQ/Buried area/H-bonds/LIS/cLIS/iLIS/ipSAE are a single value for the *whole interface*, not per-residue math - they only appear on the actual contact residues (the same ones "Select contacts" highlights), left blank everywhere else, so the same number doesn't misleadingly show up on every residue of both chains.
     - A column for **every value another ChopChopMF tool can produce** - PDBePISA class, PDBePISA ΔG, AlphaMissense, Interface contact, PAE cLIS, PAE (Å), AlphaSync SASA/RSA/Surface/Disorder/Sec. Str. - always shown, even *before* that tool has been run (blank until then), so the table itself tells you which analyses are still worth doing for this structure. Any other custom value picked up automatically gets its own column too.
     - An **editable Notes column** (double-click a cell, type, press Enter to save - every other column is read-only). Editing a note here or in the Residue tab updates the same underlying note.
-    - **↻ Refresh**, **Export as CSV…** (this model only, a one-way spreadsheet export), **Export as CSV… (all models)** (every residue of every open model in one file, using only the fixed known-tool columns so rows from different models always line up), and **Export for AI analysis…** (asks what you want the AI to look at or answer, then writes a Markdown file with that question up front, references to this guide, the AlphaFold Guide, and the ChimeraX FigureStyle guide - with an explicit instruction to actually read them, not just note them - a short explanation of what each column means, and your notes - ready to paste straight into Claude, ChatGPT, or Gemini; nothing is sent anywhere by ChopChopMF itself). To snapshot or reload the underlying `.chopchop.json` itself, use ChopChopMF's **Setup** toolbar tool (see [7. Setup](#7-setup)).
+    - **↻ Refresh**, **Export as CSV…** (this model only, a one-way spreadsheet export), **Export as CSV… (all models)** (every residue of every open model in one file, using only the fixed known-tool columns so rows from different models always line up), **Export for AI analysis…** (asks what you want the AI to look at or answer, then writes a Markdown file with that question up front, references to this guide, the AlphaFold Guide, and the ChimeraX FigureStyle guide - with an explicit instruction to actually read them, not just note them - a short explanation of what each column means, and your notes - ready to paste straight into Claude, ChatGPT, or Gemini; nothing is sent anywhere by ChopChopMF itself), and **Generate Report…** (a multi-page PDF - a Health Check title page, an Attribute Coverage heatmap page, and the full Chart table paginated across as many pages as needed - opens in any PDF viewer, no ChimeraX needed, easy to print or share with a collaborator). To snapshot or reload the underlying `.chopchop.json` itself, use ChopChopMF's **Setup** toolbar tool (see [7. Setup](#7-setup)).
     - Every value shown here - from any tool - is also durably saved into that same `.chopchop.json` file each time the Chart is opened or refreshed, so it's still there the next time you reopen this structure, even in a brand new ChimeraX session. See [Input & Output Files](#input-output-files) for the full picture.
 
 === "Plots"
@@ -647,7 +656,7 @@ The **Annotations file** row under the model picker shows where notes and comput
 **Two ways to feed it, under the Input dropdown:**
 
 - **Already-open models** - scores whatever's currently open in ChimeraX. Good for a handful of models you're already looking at.
-- **Folder of files** - point it at a folder of `.cif`/`.pdb` files and it opens, scores, and closes each one automatically, one at a time, before moving to the next. Nothing needs to stay open - this is the one to use for more than a few predictions at once, since PAE Analysis itself only ever works with exactly one open model at a time; Batch Analysis's folder mode exists specifically so a large batch never has to fight that limitation by hand.
+- **Folder of files** - point it at a folder of `.cif`/`.pdb` files and it opens, scores, and closes each one automatically, one at a time, before moving to the next. Nothing needs to stay open - the one to use for more than a handful of predictions at once, so a large batch doesn't have to be opened and picked one-by-one from PAE Analysis's own **Model:** selector by hand.
 
 **How to use it:**
 
@@ -666,6 +675,21 @@ The **Annotations file** row under the model picker shows where notes and comput
 ??? example "Example: comparing the same bait against three already-open partners"
     1. **Input: Already-open models** - predict (elsewhere) and open three AlphaFold-Multimer complexes, all with the bait as chain A and a different partner as chain B, and load each one's PAE `.json`.
     2. Leave the rule on "Same chain letters", type `A` and `B`, click **Run Batch** - one row per complex, so you can compare pDockQ/iLIS across all three partners at a glance instead of re-running PAE Analysis three times by hand.
+
+**Batch Analysis's second tab, "Cell Biology"**, runs the same Phospho Sites/Signal Peptide/TM Helix scans (see [5. Cell Biology](#5-cell-biology) below) across every chain of many models at once, instead of one chain at a time in each tool. Same **Input** (already-open models or a folder), plus a checkbox per scan to run. Unlike the tools themselves, batch mode only tabulates hits (model, chain, tool, detail, pLDDT) for CSV export - it doesn't select, color, or write residue attributes in the 3D view or Investigate.
+
+<br clear="left">
+
+![Structure Compare](assets/structure_compare_icon.png){ align=left width="60" }
+**Structure Compare** Superposes one open model onto another (ChimeraX's own `matchmaker` command - sequence alignment + Kabsch fit, no reimplementation) and reports RMSD plus a per-residue Cα deviation - e.g. an AlphaFold prediction against an experimental structure of the same protein.
+
+**How to use it:**
+
+1. Click **↻ Refresh model list**, pick a **Reference model** (stays fixed) and a **Moving model** (gets superposed onto the reference).
+2. Click **ChopChop Compare Structures**. One line of results per matched chain pairing: final RMSD (after ChimeraX's own outlier pruning) and full RMSD (across every sequence-aligned residue), plus how many residues were involved. The moving model is automatically colored by deviation (blue = low, white = mid, red = high).
+3. **Show Results…** lists every sequence-aligned residue with its own Cα deviation (Å) - click a row to select and view it - and an **Open deviation plot** button (deviation vs. residue number, so a divergent loop or domain stands out at a glance).
+
+The per-residue deviation is written as a real residue attribute, so it shows up automatically in **Investigate**'s Chart, same convention as every other tool.
 
 <br clear="left">
 
@@ -697,6 +721,11 @@ The **Annotations file** row under the model picker shows where notes and comput
 **TM Helix** - runs DSSP, groups consecutive alpha-helices, and flags runs above a length and mean-hydrophobicity (Kyte & Doolittle) threshold as candidate transmembrane helices. When ChimeraX's own `mlp` lipophilicity data is available, the results table also shows a SASA-weighted lipophilicity score per helix - a stronger signal than residue identity alone, since it reflects which face of the helix is actually solvent/membrane-facing.
 
 <br clear="left">
+
+![Glyco and Disulfide](assets/glyco_disulfide_icon.png){ align=left width="60" }
+**Glyco and Disulfide** - lists **N-glycosylation sequons** (Asn-X-Ser/Thr, X not Pro) with their surface exposure, and **disulfide-bond candidates** (Cys pairs whose SG atoms are within a cutoff). Pick a model, then **Find glycosylation sequons** or **Find disulfides**; clicking a row selects and shows the residues. A sequon is only a *candidate* site: whether it is really glycosylated depends on the protein entering the secretory pathway and on the local context. For disulfides the table says whether the structure file itself carries a bond between the two SG atoms ("bond in file", the stronger evidence) or only the geometry fits. Real S-S bonds are about 2.0-2.1 Å; the default 2.5 Å is a generous candidate cutoff (a heuristic, not a published rule), so lower it to be strict.
+
+<br clear="left">
 ### :material-undo-variant: 6. Undo
 
 ![Undo](assets/ChopUndo.png){ align=left width="60" }
@@ -726,6 +755,50 @@ The **Annotations file** row under the model picker shows where notes and comput
 
 !!! info "Why this matters for `.chopchop.json`"
     This file is tied to the structure's filename and used continuously every time you reopen that structure - it is **not** automatically session-specific. Redoing an analysis differently in a later session overwrites what an earlier session recorded there unless you save a checkpoint first with **Save Session As…**.
+
+<br clear="left">
+
+### :material-console-line: 8. Scripting / CLI
+
+Every Cell Biology scan and the Investigate Health Check/Report can also be run headlessly - no toolbar, no dialogs - as ChimeraX commands, so a terminal, a script, or an external agent can drive them directly:
+
+```
+chimerax --nogui --cmd "open my_structure.pdb; dssp #1; measure sasa #1; chopchop healthcheck #1; chopchop report #1 report.pdf; exit"
+```
+
+Available commands (structure is always an atomspec, e.g. `#1`):
+
+- `chopchop phospho <structure> [chain <id>] [plddt <n>] [sasa <n>]`
+- `chopchop signalpeptide <structure> [chain <id>] [sasa <n>]`
+- `chopchop tmhelix <structure> [chain <id>] [minLength <n>] [threshold <n>]` - needs `dssp` run first; it measures the surface area itself, like the GUI tool (`phospho` and `signalpeptide` do too)
+- `chopchop healthcheck <structure>` - prints the same summary as Investigate's Chart popup
+- `chopchop report <structure> <outputFile>` - writes the same multi-page PDF report as Investigate's **Generate Report…** button
+- `chopchop interfacescores <structure> <chain1> <chain2>` - pDockQ/mpDockQ, buried area, H-bonds, salt bridges, and (if AlphaFold PAE is loaded) LIS/cLIS/iLIS/ipSAE (d0chn/d0dom/d0res)/pDockQ2
+- `chopchop compare <movingStructure> to <toStructure>` - superposes movingStructure onto toStructure (ChimeraX's `matchmaker`) and prints per-chain-pairing RMSD, same as the Structure Compare tool
+- `chopchop domains <structure>` - prints PAE-based pseudo-rigid domains and their mean pLDDT (needs PAE data loaded), same method Investigate's Health Check uses (the graph clustering ChimeraX itself uses for `alphafold pae ... colorDomains`, so the domains agree with ChimeraX's coloring)
+- `chopchop asymmetry <structure> <chain1> <chain2> [minSeparation <n>]` - compares the shape of two copies of a chain (the subunits of a homodimer) through their C-alpha distance matrices, without superposing them: mean distance difference, share of residue pairs differing by more than 2 Å, the most asymmetric residues; per-residue values are stored as the attribute `chopchop_asymmetry`
+- `chopchop glycosites <structure> [chain <id>] [sasa <n>]` - lists N-X-S/T glycosylation sequons with their surface exposure, same as the Glyco and Disulfide tool
+- `chopchop disulfides <structure> [maxDist <n>]` - lists Cys pairs with SG atoms within maxDist (default 2.5 Å) and whether the file carries a bond between them
+- `chopchop batch <structure1> <structure2> ... [chain1 <id>] [chain2 <id>]` - interface scores across several models at once, same as Batch Analysis's **Batch** tab (with `chain1`/`chain2`: same-letters rule; without: first-chain(s)-vs-last-chain rule)
+- `chopchop cellbiobatch <phospho|signalpeptide|tmhelix|all> <structure1> <structure2> ...` - the corresponding Cell Biology scan(s) across several models at once, same as Batch Analysis's **Cell Biology** tab
+- `chopchop pisa <xmlFile> <structure>` - parses a PDBePISA interface-residues XML export, selects and colors the interface residues, and writes the `.defattr` file, same as PDBePISA's Tab 1
+- `chopchop guide [anchor <section-anchor>]` - opens this guide in a browser, optionally at a specific section (e.g. `anchor 5-cell-biology`) - useful from a pure-terminal session with no other way to reach the docs
+
+!!! info "Not every tool is scriptable yet"
+    AlphaMissense/ChopMissense (pathogenicity fetch/scoring) and Foldseek Analysis mix network calls and GUI state closely enough that they aren't safely wrappable as `chopchop` commands yet - they'd need the same "pure computation function + thin GUI wrapper" split the other tools already have. GUI-only for now.
+
+### JSON output
+
+`interfacescores`, `phospho`, `signalpeptide`, `tmhelix`, `domains`, `glycosites`, `disulfides` and `asymmetry` take `jsonFile <path>` and write the result as one JSON file next to the usual log text, for scripts and AI assistants:
+
+```
+chopchop disulfides #1 maxDist 2.2 jsonFile disulfides.json
+```
+
+Every file is `{"schema": "chopchop/1", "version", "command", "ok", ...}`; on a failure (for example a wrong chain id) it is `{"ok": false, "error": "..."}`. The keys per command are listed in [SKILL.md](https://github.com/LUKASinScience/ChopChopMF/blob/main/SKILL.md). Note that ChimeraX stops the rest of a command chain after a failing command, so check `ok` before using a file.
+
+!!! warning "Be careful with `remotecontrol rest`"
+    The commands also work through ChimeraX's `remotecontrol rest start` interface, so a separate process can send them over HTTP instead of `--cmd`. ChimeraX's REST interface has no access token: while it is running, any program (and any web page open in your browser) that can reach the port can run ChimeraX commands. Prefer `--nogui --cmd`, and use REST only briefly on a machine you trust.
 
 <br clear="left">
 

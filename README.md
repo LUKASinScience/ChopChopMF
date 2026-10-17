@@ -2,6 +2,8 @@
   <img src="icon/ChopChopIcon.png" width="200" align="middle" alt="ChopChopMF Logo">hopChopMF
 </h1>
 
+![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)
+![ChimeraX Toolshed](https://img.shields.io/badge/ChimeraX-Toolshed-orange)
 
 ## Faster, Friendlier Protein Analysis in ChimeraX
 
@@ -14,9 +16,25 @@ Full Documentation, Installation Guide and Usage you can find here in the: [Chop
 
 After installing ChopChopMF, please close and restart ChimeraX. The full installation guide is within the [ChopChopMF Guide](https://lukasinscience.github.io/ChopChopMF/installation/)
 
+## Commands
+
+Everything the GUI does for single models is also available on the ChimeraX command line (and works with
+`chimerax --nogui --cmd`): `chopchop phospho`, `signalpeptide`, `tmhelix`, `healthcheck`, `report`, `interfacescores`,
+`compare`, `domains`, `batch`, `guide`, plus:
+
+- `chopchop asymmetry #model A C` compares two copies of a chain (homodimer subunits) through their C-alpha distance matrices, without superposition.
+- `chopchop glycosites #model` lists N-X-S/T glycosylation sequons with their surface exposure.
+- `chopchop disulfides #model [maxDist 2.5]` lists Cys pairs whose SG atoms are close enough for a disulfide bond.
+
+`glycosites` and `disulfides` are also a toolbar tool: **Glyco and Disulfide** (Cell Biology).
+
+Most of them take `jsonFile <path>` to write the result as JSON for scripts and AI assistants (see the guide).
+
+**From result to figure:** [FigureStyle](https://lukasinscience.github.io/ChimeraX-FigureStyle/) (also on the [ChimeraX Toolshed](https://cxtoolshed.rbvi.ucsf.edu/apps/chimeraxfigurestyle)) applies a named style template to what you found and saves the image.
+
 ## Latest Version
 
-Version 1.4 — see [CHANGELOG.md](CHANGELOG.md) for what's new.
+**Version 1.5** — see the [v1.5 release](https://github.com/LUKASinScience/ChopChopMF/releases/tag/v1.5) for what's new.
 
 ## ChopChopMF on ChimeraX Toolshed 
 [ChopChopMF on ChimeraX](https://cxtoolshed.rbvi.ucsf.edu/apps/chimeraxchopchopmf)

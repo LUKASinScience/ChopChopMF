@@ -36,7 +36,7 @@ Then pick one of the two installation methods below.
 
     2. Open ChimeraX and install the package using the command:
     ```py
-    toolshed install chimerax_chopchopmf-1.4-py3-none-any.whl
+    toolshed install chimerax_chopchopmf-1.5-py3-none-any.whl
     ```
 
     3. Relaunch ChimeraX

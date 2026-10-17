@@ -53,6 +53,86 @@ from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 
 
+def parse_pdbepisa_xml_file(xml_file):
+    """(residues_by_chain, defattr_lines) parsed from a PDBePISA
+    interface-residues XML export - raises xml.etree.ElementTree.ParseError
+    on malformed XML. Pure (no Qt, no ChimeraX session) so it's reusable
+    from the CLI (cli.py's chopchop pisa) without a GUI."""
+    tree = ET.parse(xml_file)
+    root = tree.getroot()
+
+    residues_by_chain = {}
+    defattr_lines = [
+        "#\n",
+        "# Use this file to assign the attribute in ChimeraX with the Define Attribute tool.\n",
+        "# Use the command: color byattribute residue_score palette 1,darkorange:2,cornflowerblue:3,purple\n",
+        "#\n",
+        "# Scoring: 1 = Buried, 2 = Buried with H-bond, 3 = Buried with Salt Bridge\n",
+        "#\n",
+        "attribute: residue_score\n",
+        "match mode: 1-to-1\n",
+        "recipient: residues\n"
+    ]
+
+    for residue in root.findall('.//RESIDUE'):
+        structure_element = residue.find('STRUCTURE')
+        bsa_element = residue.find('BURIEDSURFACEAREA')
+        hsdc_element = residue.find('HSDC')
+
+        if structure_element is not None and bsa_element is not None and bsa_element.text:
+            structure_text = structure_element.text.strip()
+            bsa_value = float(bsa_element.text.strip())
+            hsdc_value = hsdc_element.text.strip() if hsdc_element is not None else ""
+
+            chain_id, _, residue_info = structure_text.partition(':')
+            chain_id = chain_id.strip()
+            res_num = ''.join(filter(str.isdigit, residue_info))
+
+            if bsa_value > 0:
+                if chain_id not in residues_by_chain:
+                    residues_by_chain[chain_id] = []
+                residues_by_chain[chain_id].append(res_num)
+
+                score = 1
+                if hsdc_value == "H":
+                    score = 2
+                elif hsdc_value == "HS":
+                    score = 3
+
+                defattr_lines.append(f"/{chain_id}:{res_num}\t{score}\n")
+
+    return residues_by_chain, defattr_lines
+
+
+def generate_pisa_select_command(residues_by_chain, model_id):
+    """ChimeraX 'select ...' command string highlighting every interface
+    residue found, or None if `residues_by_chain` is empty."""
+    if not residues_by_chain:
+        return None
+    chimerax_command = []
+    for chain, residues in residues_by_chain.items():
+        residues_str = ','.join(residues)
+        chimerax_command.append(f"#{model_id}/{chain}:{residues_str}")
+    return 'select ' + ' '.join(chimerax_command)
+
+
+def write_pisa_defattr_file(defattr_lines, xml_file, output_dir=None):
+    """Write the defattr file next to `xml_file` (or into `output_dir` if
+    given) - returns the output path. Raises on write failure (OSError
+    etc); caller decides how to report it (GUI dialog vs. CLI log)."""
+    if output_dir:
+        output_file = str(Path(output_dir) / (Path(xml_file).stem + "_output.defattr"))
+    else:
+        output_file = os.path.splitext(xml_file)[0] + "_output.defattr"
+    with open(output_file, 'w') as file:
+        for line in defattr_lines:
+            if line.startswith("/"):
+                file.write(f"\t{line}")
+            else:
+                file.write(line)
+    return output_file
+
+
 class DGPlotWindow(QWidget):
     """Popup window that plots all residues with delta_g_score (bar + scatter) and lists exact values."""
     def __init__(self, session, triplets, color_func):
@@ -198,13 +278,7 @@ class PDBePISA(ToolInstance):
         title.setFont(title_font)
         layout.addWidget(title)
 
-        description = QLabel(
-            "How to get the XML file\n"
-            "Open PDBePISA and enter your PDB ID or upload your .pdb file, analyse the structure for interfaces. "
-            "At the PISA Interface List, press the 'Details' button under Interfaces, "
-            "scroll down to Interfacing residues at the PISA Interface page and press the 'XML' button with Display level Residues. "
-            "Save the .xml file and open it in ChopChopMF."
-        )
+        description = QLabel("Score interface residues from a PDBePISA XML export - see the guide (📖 above) for how to get that file.")
         description.setWordWrap(True)
         layout.addWidget(description)
 
@@ -327,66 +401,18 @@ class PDBePISA(ToolInstance):
 
     def parse_pdbepisa_xml(self, xml_file):
         try:
-            tree = ET.parse(xml_file)
-            root = tree.getroot()
-        except ET.ParseError as e:
-            message = f"XML parsing error: {e}"
+            return parse_pdbepisa_xml_file(xml_file)
+        except (ET.ParseError, OSError) as e:
+            message = f"Could not read/parse {xml_file}: {e}"
             self.session.logger.error(message)
             show_error(self.tool_window.ui_area, "ChopChopMF", message)
             return {}, []
-
-        residues_by_chain = {}
-        defattr_lines = [
-            "#\n",
-            "# Use this file to assign the attribute in ChimeraX with the Define Attribute tool.\n",
-            "# Use the command: color byattribute residue_score palette 1,darkorange:2,cornflowerblue:3,purple\n",
-            "#\n",
-            "# Scoring: 1 = Buried, 2 = Buried with H-bond, 3 = Buried with Salt Bridge\n",
-            "#\n",
-            "attribute: residue_score\n",
-            "match mode: 1-to-1\n",
-            "recipient: residues\n"
-        ]
-
-        for residue in root.findall('.//RESIDUE'):
-            structure_element = residue.find('STRUCTURE')
-            bsa_element = residue.find('BURIEDSURFACEAREA')
-            hsdc_element = residue.find('HSDC')
-
-            if structure_element is not None and bsa_element is not None and bsa_element.text:
-                structure_text = structure_element.text.strip()
-                bsa_value = float(bsa_element.text.strip())
-                hsdc_value = hsdc_element.text.strip() if hsdc_element is not None else ""
-
-                chain_id, _, residue_info = structure_text.partition(':')
-                chain_id = chain_id.strip()
-                res_num = ''.join(filter(str.isdigit, residue_info))
-
-                if bsa_value > 0:
-                    if chain_id not in residues_by_chain:
-                        residues_by_chain[chain_id] = []
-                    residues_by_chain[chain_id].append(res_num)
-
-                    score = 1
-                    if hsdc_value == "H":
-                        score = 2
-                    elif hsdc_value == "HS":
-                        score = 3
-
-                    defattr_lines.append(f"/{chain_id}:{res_num}\t{score}\n")
-
-        return residues_by_chain, defattr_lines
 
     def generate_commands(self, residues_by_chain, model_id):
         if not residues_by_chain:
             self.session.logger.info("No interacting residues found or XML file is empty/incorrect.")
             return None
-
-        chimerax_command = []
-        for chain, residues in residues_by_chain.items():
-            residues_str = ','.join(residues)
-            chimerax_command.append(f"#{model_id}/{chain}:{residues_str}")
-        return 'select ' + ' '.join(chimerax_command)
+        return generate_pisa_select_command(residues_by_chain, model_id)
 
     def run_chimerax_commands(self, commands):
         if commands:
@@ -396,17 +422,8 @@ class PDBePISA(ToolInstance):
             self.session.logger.info("Colored selected residues in darkorange.")
 
     def write_defattr_file(self, defattr_lines, xml_file):
-        if self.defattr_output_dir:
-            output_file = str(Path(self.defattr_output_dir) / (Path(xml_file).stem + "_output.defattr"))
-        else:
-            output_file = os.path.splitext(xml_file)[0] + "_output.defattr"
         try:
-            with open(output_file, 'w') as file:
-                for line in defattr_lines:
-                    if line.startswith("/"):
-                        file.write(f"\t{line}")
-                    else:
-                        file.write(line)
+            output_file = write_pisa_defattr_file(defattr_lines, xml_file, self.defattr_output_dir)
             self.session.logger.info(f"Defattr file written to {output_file}")
         except Exception as e:
             self.session.logger.error(f"Error writing defattr file: {e}")

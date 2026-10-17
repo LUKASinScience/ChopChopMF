@@ -5,7 +5,7 @@ When uploaded to the ChimeraX toolshed, the bundle
 will be displayed without the ChimeraX- prefix.
 -->
 
-<BundleInfo name="ChimeraX-ChopChopMF" version="1.4" package="chimerax.chopchop_mf" minSessionVersion="1" maxSessionVersion="1">
+<BundleInfo name="ChimeraX-ChopChopMF" version="1.5" package="chimerax.chopchop_mf" minSessionVersion="1" maxSessionVersion="1" customInit="true">
   
   <!-- Author and Contact Information -->
   <Author>Lukas W. Bauer, Ricarda Erhart ISTA Bioinformatics, Florian K. M. Schur</Author>
@@ -31,6 +31,7 @@ will be displayed without the ChimeraX- prefix.
     <Dependency name="pandas" version=">=1.0.0"/>
     <Dependency name="requests" version=">=2.20"/>
     <Dependency name="matplotlib" version=">=3.0"/>
+    <Dependency name="networkx" version=">=3.0"/>
   </Dependencies>
 
   <!-- Non-Python files included in the package -->
@@ -80,6 +81,10 @@ will be displayed without the ChimeraX- prefix.
                 name="Batch Analysis"
                 icon="batch_analysis.png"
                 description="Launch the Batch Analysis tool (interface scores across every open model)."/>
+      <Provider tab="ChopChopMF" section="Analyze Structure"
+                name="Structure Compare"
+                icon="structure_compare_icon.png"
+                description="Launch the Structure Compare tool (superpose two models, RMSD and per-residue deviation)."/>
       <Provider tab="ChopChopMF" section="Cell Biology"
                 name="Phospho Sites"
                 icon="phospho_icon.png"
@@ -92,6 +97,10 @@ will be displayed without the ChimeraX- prefix.
                 name="TM Helix"
                 icon="tm_helix_icon.png"
                 description="Launch the TM Helix tool (transmembrane helix finder)."/>
+      <Provider tab="ChopChopMF" section="Cell Biology"
+                name="Glyco and Disulfide"
+                icon="glyco_disulfide_icon.png"
+                description="Launch the Glyco and Disulfide tool (N-glycosylation sequons and disulfide-bond candidates)."/>
       <Provider tab="ChopChopMF" section="Undo"
                 name="Undo"
                 icon="ChopUndo.png"
@@ -119,6 +128,8 @@ will be displayed without the ChimeraX- prefix.
       <Tool name="Foldseek Analysis" category="ChopChopMF/Analyze Structure"/>
       <Tool name="Investigate" category="ChopChopMF/Analyze Structure"/>
       <Tool name="Batch Analysis" category="ChopChopMF/Analyze Structure"/>
+      <Tool name="Structure Compare" category="ChopChopMF/Analyze Structure"/>
+      <Tool name="Glyco and Disulfide" category="ChopChopMF/Cell Biology"/>
       <Tool name="AlphaFold2" category="ChopChopMF/Fetch PDB"/>
       <Tool name="Setup" category="ChopChopMF/Setup"/>
       <Tool name="Phospho Sites" category="ChopChopMF/Cell Biology"/>
@@ -128,7 +139,7 @@ will be displayed without the ChimeraX- prefix.
 
   <!-- Installation Logging -->
   <Install>
-    <Command>logger info "ChopChopMF-1.4"</Command>
+    <Command>logger info "ChopChopMF-1.5"</Command>
   </Install>
 
   <!-- ChimeraX-specific classifiers -->
@@ -136,6 +147,22 @@ will be displayed without the ChimeraX- prefix.
     <PythonClassifier>Development Status :: 3 - Alpha</PythonClassifier>
     <PythonClassifier>License :: Freeware</PythonClassifier>
     <ChimeraXClassifier>ChimeraX :: Tool :: ChopChopMF :: General :: Multi-functional protein structure analysis toolbar</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: chopchop phospho :: General :: Scan for kinase phosphorylation-site motifs (ChopChopMF Cell Biology)</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: chopchop signalpeptide :: General :: Scan for subcellular targeting-signal motifs (ChopChopMF Cell Biology)</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: chopchop tmhelix :: General :: Scan for transmembrane helices (ChopChopMF Cell Biology)</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: chopchop healthcheck :: General :: Print the Investigate Health Check summary for a model</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: chopchop report :: General :: Write a self-contained HTML report for a model</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: chopchop interfacescores :: General :: Print interface scores between two chains of a model</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: chopchop compare :: General :: Superpose two models and print per-chain-pairing RMSD</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: chopchop domains :: General :: Print PAE-based pseudo-rigid domains and their mean pLDDT</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: chopchop glycosites :: General :: List N-X-S/T glycosylation sequons with their surface exposure</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: chopchop disulfides :: General :: List Cys pairs with SG atoms close enough for a disulfide bond</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: chopchop asymmetry :: General :: Compare the shape of two copies of a chain (homodimer asymmetry) through their C-alpha distance matrices</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: chopchop hint :: General :: Show or hide an optional one-line tip</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: chopchop guide :: General :: Open the ChopChopMF guide in a browser</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: chopchop batch :: General :: Batch interface scores across several models</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: chopchop cellbiobatch :: General :: Batch Cell Biology scans across several models</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: chopchop pisa :: General :: Parse a PDBePISA XML and select/color/write .defattr for interface residues</ChimeraXClassifier>
   </Classifiers>
 </BundleInfo>
 

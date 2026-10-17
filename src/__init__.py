@@ -28,10 +28,16 @@ class ChopChopMFAPI(BundleAPI):
     _version_logged = False  # internal flag to avoid duplicate log messages
 
     @staticmethod
+    def initialize(session, bi):
+        if session.ui.is_gui:
+            from . import hint
+            hint.show(session)
+
+    @staticmethod
     def start_tool(session, bi, ti):
         # Log version only once per ChimeraX session
         if not ChopChopMFAPI._version_logged:
-            session.logger.info("ChopChopMF-1.4")
+            session.logger.info("ChopChopMF-1.5")
             ChopChopMFAPI._version_logged = True
 
         # Start the corresponding tool based on the name in bundle_info.xml.
@@ -98,6 +104,14 @@ class ChopChopMFAPI(BundleAPI):
             from .transmembrane_helix import TransmembraneHelix
             return TransmembraneHelix(session, tool_name)
 
+        elif tool_name == "Structure Compare":
+            from .structure_comparison import StructureComparison
+            return StructureComparison(session, tool_name)
+
+        elif tool_name == "Glyco and Disulfide":
+            from .glyco_disulfide_tool import GlycoDisulfide
+            return GlycoDisulfide(session, tool_name)
+
         elif tool_name == "Undo":
             session.logger.info("Undoing last action...")
             run(session, "undo")
@@ -105,6 +119,65 @@ class ChopChopMFAPI(BundleAPI):
         
         else:
             raise ValueError(f"Unknown tool name: {tool_name}")
+
+    @staticmethod
+    def register_command(bi, ci, logger):
+        # Lazily register one "chopchop ..." CLI command (see cli.py) the
+        # first time it's actually used - api_version 1 passes bundle_info/
+        # command_info/logger for this.
+        from chimerax.core.commands import register
+        from . import cli
+
+        command_name = ci.name
+        if command_name == "chopchop phospho":
+            register(command_name, cli.chopchop_phospho_desc, cli.chopchop_phospho, logger=logger)
+
+        elif command_name == "chopchop signalpeptide":
+            register(command_name, cli.chopchop_signalpeptide_desc, cli.chopchop_signalpeptide, logger=logger)
+
+        elif command_name == "chopchop tmhelix":
+            register(command_name, cli.chopchop_tmhelix_desc, cli.chopchop_tmhelix, logger=logger)
+
+        elif command_name == "chopchop healthcheck":
+            register(command_name, cli.chopchop_healthcheck_desc, cli.chopchop_healthcheck, logger=logger)
+
+        elif command_name == "chopchop report":
+            register(command_name, cli.chopchop_report_desc, cli.chopchop_report, logger=logger)
+
+        elif command_name == "chopchop interfacescores":
+            register(command_name, cli.chopchop_interfacescores_desc, cli.chopchop_interfacescores, logger=logger)
+
+        elif command_name == "chopchop compare":
+            register(command_name, cli.chopchop_compare_desc, cli.chopchop_compare, logger=logger)
+
+        elif command_name == "chopchop domains":
+            register(command_name, cli.chopchop_domains_desc, cli.chopchop_domains, logger=logger)
+        elif command_name == "chopchop asymmetry":
+            register(command_name, cli.chopchop_asymmetry_desc, cli.chopchop_asymmetry, logger=logger)
+
+        elif command_name == "chopchop glycosites":
+            register(command_name, cli.chopchop_glycosites_desc, cli.chopchop_glycosites, logger=logger)
+
+        elif command_name == "chopchop disulfides":
+            register(command_name, cli.chopchop_disulfides_desc, cli.chopchop_disulfides, logger=logger)
+
+        elif command_name == "chopchop hint":
+            register(command_name, cli.chopchop_hint_desc, cli.chopchop_hint, logger=logger)
+
+        elif command_name == "chopchop guide":
+            register(command_name, cli.chopchop_guide_desc, cli.chopchop_guide, logger=logger)
+
+        elif command_name == "chopchop batch":
+            register(command_name, cli.chopchop_batch_desc, cli.chopchop_batch, logger=logger)
+
+        elif command_name == "chopchop cellbiobatch":
+            register(command_name, cli.chopchop_cellbiobatch_desc, cli.chopchop_cellbiobatch, logger=logger)
+
+        elif command_name == "chopchop pisa":
+            register(command_name, cli.chopchop_pisa_desc, cli.chopchop_pisa, logger=logger)
+
+        else:
+            raise ValueError(f"Unknown command name: {command_name}")
 
     @staticmethod
     def get_class(class_name):
@@ -168,6 +241,14 @@ class ChopChopMFAPI(BundleAPI):
         elif class_name == "TransmembraneHelix":
             from .transmembrane_helix import TransmembraneHelix
             return TransmembraneHelix
+
+        elif class_name == "StructureComparison":
+            from .structure_comparison import StructureComparison
+            return StructureComparison
+
+        elif class_name == "GlycoDisulfide":
+            from .glyco_disulfide_tool import GlycoDisulfide
+            return GlycoDisulfide
 
         else:
             raise ValueError(f"Unknown class name '{class_name}'")
@@ -235,6 +316,14 @@ class ChopChopMFAPI(BundleAPI):
             elif name == "TM Helix":
                 from .transmembrane_helix import TransmembraneHelix
                 return TransmembraneHelix(session, name)
+
+            elif name == "Structure Compare":
+                from .structure_comparison import StructureComparison
+                return StructureComparison(session, name)
+
+            elif name == "Glyco and Disulfide":
+                from .glyco_disulfide_tool import GlycoDisulfide
+                return GlycoDisulfide(session, name)
 
             elif name == "Undo":
                 run(session, "undo")

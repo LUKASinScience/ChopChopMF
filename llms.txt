@@ -1,0 +1,4 @@
+# ChopChopMF
+> ChimeraX bundle for structure and AlphaFold analysis: interface scores, disulfides, glycosylation sequons, asymmetry, PAE domains.
+- [SKILL.md](SKILL.md): commands, JSON output, headless use, how to read the numbers
+- [docs/usage.md](docs/usage.md): full user documentation

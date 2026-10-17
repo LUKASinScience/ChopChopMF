@@ -381,7 +381,7 @@ class ChopChopGetMissense(ToolInstance):
                             resnum = int(line[22:26].strip())
                             if resnum > max_res:
                                 max_res = resnum
-                        except:
+                        except ValueError:
                             continue
         except Exception as e:
             self.session.logger.warning(f"Error parsing PDB file {pdb_file}: {e}")

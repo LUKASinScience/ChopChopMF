@@ -29,13 +29,19 @@ docs/usage.md and docs/acknowledgements.md for the full citations:
 - Buried interface area and hydrogen bonds use UCSF ChimeraX's own built-in
   chimerax.atomic.buried_area / chimerax.hbonds.find_hbonds (Pettersen et al.,
   Protein Sci. 30:70-82 (2021), doi:10.1002/pro.3943).
-- ipSAE (d0chn variant only): Dunbrack, github.com/DunbrackLab/IPSAE (ipsae.py).
+- ipSAE (d0chn, d0dom, d0res variants): Dunbrack, github.com/DunbrackLab/IPSAE
+  (ipsae.py) - formulas/constants below verified directly against that source.
   The d0(L) formula is the standard TM-score d0, from Yang & Skolnick, PROTEINS:
   Structure, Function, and Bioinformatics 57:702-710 (2004).
-
-pDockQ2, mpDockQ, ipSAE's adaptive d0dom/d0res variants, and salt bridges are
-deliberately not implemented yet - their formulas/constants need dedicated
-verification against their original sources before being trusted.
+- pDockQ2: Zhu, W., Shenoy, A., Kundrotas, P. & Elofsson, A. "Evaluation of
+  AlphaFold-Multimer prediction on multi-chain protein complexes", Bioinformatics
+  39:btad424 (2023). doi:10.1093/bioinformatics/btad424
+- mpDockQ: Bryant, P., Pozzati, G., Zhu, W., Shenoy, A., Kundrotas, P. &
+  Elofsson, A. "Predicting the structure of large protein complexes using
+  AlphaFold and Monte Carlo tree search", Nat Commun 13:6028 (2022).
+  doi:10.1038/s41467-022-33729-4
+- Salt bridges: Barlow, D.J. & Thornton, J.M. "Ion-pairs in proteins", J Mol
+  Biol 168:867-885 (1983) - the 4.0 Angstrom charged-atom distance criterion.
 """
 
 import numpy as np
@@ -221,6 +227,209 @@ def compute_ipsae_d0chn(residues1, residues2, pae_obj, pae_cutoff=10.0):
         return best
 
     return max(directional(idx1, idx2), directional(idx2, idx1))
+
+
+def compute_ipsae_d0dom(residues1, residues2, pae_obj, pae_cutoff=10.0):
+    """ipSAE_d0dom - the adaptive-interface-size variant of ipSAE (Dunbrack,
+    github.com/DunbrackLab/IPSAE, ipsae.py).
+
+    Unlike d0chn (whole chain lengths) or d0res (per-residue), d0 here is
+    based on the number of residues actually within the PAE-defined
+    interface: on each side, a residue counts if PAE_ij < pae_cutoff to at
+    least one residue on the other side (no distance cutoff). Computed
+    separately in each direction (chain1->chain2 and chain2->chain1, each
+    with its own d0 from its own interface-residue count), taking the
+    larger of the two - exactly as ipsae.py does for every d0 variant.
+
+    Returns 0.0 if no residue pair has PAE < pae_cutoff in either direction.
+    """
+    row_index = {ra: i for i, ra in enumerate(pae_obj.row_residues_or_atoms())}
+    prepared1 = _prepare_pae_residues(residues1, pae_obj, row_index)
+    prepared2 = _prepare_pae_residues(residues2, pae_obj, row_index)
+    if not prepared1 or not prepared2:
+        return 0.0
+
+    idx1 = [p[1] for p in prepared1]
+    idx2 = [p[1] for p in prepared2]
+    pae_matrix = pae_obj.pae_matrix
+
+    def directional(rows, cols):
+        sub = pae_matrix[np.ix_(rows, cols)]
+        confident = sub < pae_cutoff
+        n0 = int(confident.any(axis=1).sum()) + int(confident.any(axis=0).sum())
+        d0 = max(1.0, 1.24 * (n0 - 15) ** (1.0 / 3.0) - 1.8) if n0 > 27 else 1.0
+        best = 0.0
+        for row in sub:
+            mask = row < pae_cutoff
+            if mask.any():
+                best = max(best, float((1.0 / (1.0 + (row[mask] / d0) ** 2.0)).mean()))
+        return best
+
+    return max(directional(idx1, idx2), directional(idx2, idx1))
+
+
+def compute_ipsae_d0res(residues1, residues2, pae_obj, pae_cutoff=10.0):
+    """ipSAE_d0res - the per-residue adaptive variant of ipSAE (Dunbrack,
+    github.com/DunbrackLab/IPSAE, ipsae.py).
+
+    Unlike d0chn/d0dom (one shared d0 for the whole chain pair/interface),
+    each residue here gets its OWN d0, based on how many residues on the
+    other side are within `pae_cutoff` of that specific residue - clipped to
+    a minimum length of 26 before the TM-score d0(L) formula, exactly as
+    ipsae.py's calc_d0_array does (a different clip rule than d0chn/d0dom's
+    scalar calc_d0, which returns a flat 1.0 below length 27 instead).
+    Directions maximized as in every other ipSAE variant here.
+
+    Returns 0.0 if no residue pair has PAE < pae_cutoff in either direction.
+    """
+    row_index = {ra: i for i, ra in enumerate(pae_obj.row_residues_or_atoms())}
+    prepared1 = _prepare_pae_residues(residues1, pae_obj, row_index)
+    prepared2 = _prepare_pae_residues(residues2, pae_obj, row_index)
+    if not prepared1 or not prepared2:
+        return 0.0
+
+    idx1 = [p[1] for p in prepared1]
+    idx2 = [p[1] for p in prepared2]
+    pae_matrix = pae_obj.pae_matrix
+
+    def directional(rows, cols):
+        sub = pae_matrix[np.ix_(rows, cols)]
+        best = 0.0
+        for row in sub:
+            mask = row < pae_cutoff
+            n_row = int(mask.sum())
+            if n_row == 0:
+                continue
+            length = max(26, n_row)
+            d0 = max(1.0, 1.24 * (length - 15) ** (1.0 / 3.0) - 1.8)
+            best = max(best, float((1.0 / (1.0 + (row[mask] / d0) ** 2.0)).mean()))
+        return best
+
+    return max(directional(idx1, idx2), directional(idx2, idx1))
+
+
+def compute_pdockq2(residues1, residues2, pae_obj, distance_cutoff=8.0):
+    """pDockQ2 (Zhu, Shenoy, Kundrotas & Elofsson, Bioinformatics 39:btad424, 2023).
+
+    For every residue pair within `distance_cutoff` Angstrom (CB, CA for
+    glycine - same contact geometry as pDockQ), transforms the PAE value
+    with a fixed-d0=10 PTM-style function and averages over all such pairs:
+
+    mean_ptm = mean(1 / (1 + (PAE_ij / 10)^2)) over pairs with distance <= cutoff
+    x = mean(interface pLDDT) * mean_ptm
+    pDockQ2 = 1.31 / (1 + exp(-0.075 * (x - 84.733))) + 0.005
+
+    Interface pLDDT uses the same residues (both sides) involved in at
+    least one qualifying pair, same convention as compute_pdockq().
+    Returns (pdockq2, n_pairs); (0.0, 0) if no pair qualifies.
+    """
+    row_index = {ra: i for i, ra in enumerate(pae_obj.row_residues_or_atoms())}
+    prepared1 = _prepare_pae_residues(residues1, pae_obj, row_index)
+    prepared2 = _prepare_pae_residues(residues2, pae_obj, row_index)
+    if not prepared1 or not prepared2:
+        return 0.0, 0
+
+    idx1 = [p[1] for p in prepared1]
+    idx2 = [p[1] for p in prepared2]
+    res1 = [p[0] for p in prepared1]
+    res2 = [p[0] for p in prepared2]
+    atoms1 = [p[2] for p in prepared1]
+    atoms2 = [p[2] for p in prepared2]
+
+    dist_sub = _distance_matrix(atoms1, atoms2)
+    pae_sub = pae_obj.pae_matrix[np.ix_(idx1, idx2)]
+    close = dist_sub <= distance_cutoff
+    n_pairs = int(close.sum())
+    if n_pairs == 0:
+        return 0.0, 0
+
+    mean_ptm = float((1.0 / (1.0 + (pae_sub[close] / 10.0) ** 2.0)).mean())
+
+    rows_with = np.where(close.any(axis=1))[0]
+    cols_with = np.where(close.any(axis=0))[0]
+    interface_residues = {res1[i] for i in rows_with} | {res2[j] for j in cols_with}
+    plddt_values = [r.principal_atom.bfactor for r in interface_residues if r.principal_atom is not None]
+    if not plddt_values:
+        return 0.0, n_pairs
+
+    x = float(np.mean(plddt_values)) * mean_ptm
+    pdockq2 = 1.31 / (1.0 + np.exp(-0.075 * (x - 84.733))) + 0.005
+    return float(pdockq2), n_pairs
+
+
+def compute_mpdockq(residues1, residues2, cutoff=8.0):
+    """mpDockQ (Bryant, Pozzati, Zhu, Shenoy, Kundrotas & Elofsson, "Predicting
+    the structure of large protein complexes using AlphaFold and Monte Carlo
+    tree search", Nat Commun 13:6028, 2022) - a refit of pDockQ's own
+    x = mean(interface pLDDT) * log10(n_contacts + 1) (same contact/interface
+    definition as compute_pdockq(), see that docstring) to a 4-parameter
+    logistic fitted on large (10-30 chain) assemblies:
+
+    mpDockQ = 0.728 / (1 + exp(-0.098 * (x - 309.375))) + 0.262
+
+    Returns (mpdockq, n_contacts); (0.0, 0) if there are no contacts.
+    """
+    interface_residues, n_contacts = compute_contact_residues(residues1, residues2, cutoff)
+    if n_contacts == 0:
+        return 0.0, 0
+
+    plddt_values = [r.principal_atom.bfactor for r in interface_residues if r.principal_atom is not None]
+    if not plddt_values:
+        return 0.0, n_contacts
+
+    avg_plddt = float(np.mean(plddt_values))
+    x = avg_plddt * np.log10(n_contacts + 1)
+    mpdockq = 0.728 / (1.0 + np.exp(-0.098 * (x - 309.375))) + 0.262
+    return float(mpdockq), n_contacts
+
+
+_SALT_BRIDGE_POSITIVE_ATOMS = {"ARG": ("NH1", "NH2", "NE"), "LYS": ("NZ",), "HIS": ("ND1", "NE2")}
+_SALT_BRIDGE_NEGATIVE_ATOMS = {"ASP": ("OD1", "OD2"), "GLU": ("OE1", "OE2")}
+
+
+def compute_salt_bridges(residues1, residues2, cutoff=4.0):
+    """Salt bridges between two residue sets (Barlow & Thornton, "Ion-pairs
+    in proteins", J Mol Biol 168:867-885, 1983): a charged side-chain
+    nitrogen (Arg NH1/NH2/NE, Lys NZ, His ND1/NE2) on one side within
+    `cutoff` Angstrom (4.0 in the original criterion) of a charged
+    side-chain oxygen (Asp OD1/OD2, Glu OE1/OE2) on the other side, checked
+    in both directions.
+
+    Returns a list of (positive_residue, negative_residue) pairs - the same
+    residue pair can appear more than once if more than one atom pair
+    qualifies, intentionally not deduplicated so a stronger, multi-atom
+    bridge still counts for more than a single-atom one.
+    """
+    from chimerax.atomic import Atoms
+
+    def charged_atoms(residues, names_by_resname):
+        pairs = []
+        for r in residues:
+            names = names_by_resname.get(r.name.upper())
+            if not names:
+                continue
+            for name in names:
+                atom = r.find_atom(name)
+                if atom is not None:
+                    pairs.append((r, atom))
+        return pairs
+
+    positive1 = charged_atoms(residues1, _SALT_BRIDGE_POSITIVE_ATOMS)
+    negative1 = charged_atoms(residues1, _SALT_BRIDGE_NEGATIVE_ATOMS)
+    positive2 = charged_atoms(residues2, _SALT_BRIDGE_POSITIVE_ATOMS)
+    negative2 = charged_atoms(residues2, _SALT_BRIDGE_NEGATIVE_ATOMS)
+
+    bridges = []
+    for positive, negative in ((positive1, negative2), (positive2, negative1)):
+        if not positive or not negative:
+            continue
+        pos_atoms = Atoms([a for _r, a in positive])
+        neg_atoms = Atoms([a for _r, a in negative])
+        dist = _distance_matrix(pos_atoms, neg_atoms)
+        close_i, close_j = np.where(dist <= cutoff)
+        for i, j in zip(close_i, close_j):
+            bridges.append((positive[i][0], negative[j][0]))
+    return bridges
 
 
 def compute_contact_pae(residues1, residues2, pae_obj, cutoff=8.0):

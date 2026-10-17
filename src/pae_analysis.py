@@ -93,6 +93,7 @@ class PAEAnalysis(ToolInstance):
         self.confidence_scores = {}
         self._open_dialogs = []
         self._highlighted_residues = set()
+        self._salt_bridges = []
         self.display_name = "PAE Analysis Tool"
         self.tool_window = MainToolWindow(self)
         self._build_ui()
@@ -131,6 +132,11 @@ class PAEAnalysis(ToolInstance):
         refresh_button = QPushButton("↻ Refresh model list")
         refresh_button.clicked.connect(self._refresh_chain_list)
         layout.addWidget(refresh_button)
+
+        layout.addWidget(QLabel("Model:"))
+        self.model_selector = QComboBox()
+        self.model_selector.currentIndexChanged.connect(self._on_model_selection_changed)
+        layout.addWidget(self.model_selector)
 
         layout.addWidget(QLabel("Select first chain:"))
         self.chain1_selector = QComboBox()
@@ -270,7 +276,7 @@ class PAEAnalysis(ToolInstance):
 
     def _current_interface(self):
         """Return (model, chain1, chain2, residues1, residues2), or None if not ready."""
-        model = self._get_single_model(warn=False)
+        model = self._get_selected_model(warn=False)
         if model is None:
             return None
         chain1 = self.chain1_selector.currentText()
@@ -305,6 +311,11 @@ class PAEAnalysis(ToolInstance):
         results["n_contacts"] = n_contacts
         results["buried_area"] = round(scoring.compute_buried_area(residues1, residues2), 1)
         results["hbonds"] = scoring.compute_hbond_count(self.session, model, chain1, chain2)
+        mpdockq, mp_n_contacts = scoring.compute_mpdockq(residues1, residues2)
+        results["mpdockq"] = round(mpdockq, 3)
+        results["mp_n_contacts"] = mp_n_contacts
+        self._salt_bridges = scoring.compute_salt_bridges(residues1, residues2)
+        results["salt_bridges"] = len(self._salt_bridges)
         # The residues these pair-level scores actually get written onto below -
         # the real interface (CB-CB <= 8 A contacts), not every residue of both
         # entire chains. See _write_score_attributes for why this matters.
@@ -318,6 +329,11 @@ class PAEAnalysis(ToolInstance):
             results["clis"] = round(clis, 3)
             results["ilis"] = round(ilis, 3)
             results["ipsae_d0chn"] = round(scoring.compute_ipsae_d0chn(residues1, residues2, pae_obj), 3)
+            results["ipsae_d0dom"] = round(scoring.compute_ipsae_d0dom(residues1, residues2, pae_obj), 3)
+            results["ipsae_d0res"] = round(scoring.compute_ipsae_d0res(residues1, residues2, pae_obj), 3)
+            pdockq2, pdockq2_n_pairs = scoring.compute_pdockq2(residues1, residues2, pae_obj)
+            results["pdockq2"] = round(pdockq2, 3)
+            results["pdockq2_n_pairs"] = pdockq2_n_pairs
             contact_pae_map = scoring.compute_contact_pae(residues1, residues2, pae_obj)
             if contact_pae_map:
                 results["contact_pae"] = round(sum(contact_pae_map.values()) / len(contact_pae_map), 2)
@@ -365,11 +381,16 @@ class PAEAnalysis(ToolInstance):
         self._set_scalar_attribute("chopchop_pae_pdockq", model.residues, {r: results["pdockq"] for r in pair})
         self._set_scalar_attribute("chopchop_pae_buried_area", model.residues, {r: results["buried_area"] for r in pair})
         self._set_scalar_attribute("chopchop_pae_hbonds", model.residues, {r: float(results["hbonds"]) for r in pair})
+        self._set_scalar_attribute("chopchop_pae_mpdockq", model.residues, {r: results["mpdockq"] for r in pair})
+        self._set_scalar_attribute("chopchop_pae_salt_bridges", model.residues, {r: float(results["salt_bridges"]) for r in pair})
         if "lis" in results:
             self._set_scalar_attribute("chopchop_pae_lis", model.residues, {r: results["lis"] for r in pair})
             self._set_scalar_attribute("chopchop_pae_clis", model.residues, {r: results["clis"] for r in pair})
             self._set_scalar_attribute("chopchop_pae_ilis", model.residues, {r: results["ilis"] for r in pair})
             self._set_scalar_attribute("chopchop_pae_ipsae", model.residues, {r: results["ipsae_d0chn"] for r in pair})
+            self._set_scalar_attribute("chopchop_pae_ipsae_d0dom", model.residues, {r: results["ipsae_d0dom"] for r in pair})
+            self._set_scalar_attribute("chopchop_pae_ipsae_d0res", model.residues, {r: results["ipsae_d0res"] for r in pair})
+            self._set_scalar_attribute("chopchop_pae_pdockq2", model.residues, {r: results["pdockq2"] for r in pair})
             # Unlike the four calls just above (one shared value for the
             # whole pair), this is a genuine per-residue value - each contact
             # residue gets its own mean real-PAE reading to the other side,
@@ -405,6 +426,13 @@ class PAEAnalysis(ToolInstance):
         self.scores_container_layout.addWidget(self._make_score_row(
             "H-bonds", str(results["hbonds"]), None, "Select H-bonds", self._select_hbonds
         ))
+        self.scores_container_layout.addWidget(self._make_score_row(
+            "mpDockQ", f"{results['mpdockq']:.3f}  ({results['mp_n_contacts']} contacts ≤ 8 Å)"
+        ))
+        self.scores_container_layout.addWidget(self._make_score_row(
+            "Salt bridges", str(results["salt_bridges"]), None,
+            "Select salt bridges", self._select_salt_bridge_residues
+        ))
 
         if has_pae:
             ilis_badge = ILIS_HIGH if results["ilis"] >= ILIS_THRESHOLD else None
@@ -416,6 +444,15 @@ class PAEAnalysis(ToolInstance):
             ))
             self.scores_container_layout.addWidget(self._make_score_row(
                 "ipSAE (d0chn)", f"{results['ipsae_d0chn']:.3f}"
+            ))
+            self.scores_container_layout.addWidget(self._make_score_row(
+                "ipSAE (d0dom)", f"{results['ipsae_d0dom']:.3f}"
+            ))
+            self.scores_container_layout.addWidget(self._make_score_row(
+                "ipSAE (d0res)", f"{results['ipsae_d0res']:.3f}"
+            ))
+            self.scores_container_layout.addWidget(self._make_score_row(
+                "pDockQ2", f"{results['pdockq2']:.3f}  ({results['pdockq2_n_pairs']} pairs ≤ 8 Å)"
             ))
             if "contact_pae" in results:
                 bg, fg = pae_value_colors(results["contact_pae"])
@@ -469,18 +506,23 @@ class PAEAnalysis(ToolInstance):
             show_error(self.tool_window.ui_area, "ChopChopMF", message)
             return
         self._delete_pae_contacts_model()
-        self._select_and_style_residues(residues)
+        pdockq, _n = scoring.compute_pdockq(residues1, residues2)
+        badge = threshold_badge(pdockq, PDOCKQ_THRESHOLDS, PDOCKQ_LOW)
+        self._select_and_style_residues(residues, verdict_color=badge[0])
 
     def _select_hbonds(self):
         interface = self._current_interface()
         if interface is None:
             show_error(self.tool_window.ui_area, "ChopChopMF", "Select two different chains in Tab 1 first.")
             return
-        _, chain1, chain2, _, _ = interface
+        model, chain1, chain2, _, _ = interface
         for m in list(self.session.models.list()):
             if m.name == "ChopChop H-Bonds":
                 m.delete()
-        command = f'hbonds /{chain1} restrict /{chain2} reveal true select true name "ChopChop H-Bonds"'
+        command = (
+            f'hbonds #{model.id_string}/{chain1} restrict #{model.id_string}/{chain2} '
+            'reveal true select true name "ChopChop H-Bonds"'
+        )
         self.session.logger.info(f"Running command: {command}")
         try:
             run(self.session, command)
@@ -526,6 +568,24 @@ class PAEAnalysis(ToolInstance):
             show_error(self.tool_window.ui_area, "ChopChopMF", message)
             return
         self._delete_pae_contacts_model()
+        _lis, _clis, ilis = scoring.compute_lis_clis_ilis(residues1, residues2, pae_obj)
+        verdict_color = ILIS_HIGH[0] if ilis >= ILIS_THRESHOLD else None
+        self._select_and_style_residues(residues, verdict_color=verdict_color)
+
+    def _select_salt_bridge_residues(self):
+        interface = self._current_interface()
+        if interface is None:
+            show_error(self.tool_window.ui_area, "ChopChopMF", "Select two different chains in Tab 1 first.")
+            return
+        model, _, _, _, _ = interface
+        residues = {r for pair in self._salt_bridges for r in pair}
+        self._set_bool_attribute("chopchop_pae_salt_bridge", model.residues, residues)
+        if not residues:
+            message = "No salt bridges (4 Å criterion) found for this chain pair."
+            self.session.logger.error(message)
+            show_error(self.tool_window.ui_area, "ChopChopMF", message)
+            return
+        self._delete_pae_contacts_model()
         self._select_and_style_residues(residues)
 
     def _deselect_and_reset_style(self):
@@ -561,7 +621,9 @@ class PAEAnalysis(ToolInstance):
             return
         fieldnames = [
             "model", "chain1", "chain2", "pdockq", "n_contacts", "buried_area",
-            "hbonds", "lis", "clis", "ilis", "ipsae_d0chn", "contact_pae",
+            "hbonds", "mpdockq", "mp_n_contacts", "salt_bridges",
+            "lis", "clis", "ilis", "ipsae_d0chn", "ipsae_d0dom", "ipsae_d0res",
+            "pdockq2", "pdockq2_n_pairs", "contact_pae",
         ]
         try:
             with open(file_path, "w", newline="", encoding="utf-8-sig") as f:
@@ -604,7 +666,7 @@ class PAEAnalysis(ToolInstance):
         return chain_ids, boundaries
 
     def _draw_plddt_figure(self, figure):
-        model = self._get_single_model(warn=False)
+        model = self._get_selected_model(warn=False)
         if model is None:
             self._no_data_message(figure, "No single open model.")
             return
@@ -656,7 +718,7 @@ class PAEAnalysis(ToolInstance):
             ax.text(v + 0.02, i, f"{v:.2f}", va="center")
 
     def _draw_pae_heatmap_figure(self, figure):
-        model = self._get_single_model(warn=False)
+        model = self._get_selected_model(warn=False)
         pae_obj = getattr(model, "alphafold_pae", None) if model is not None else None
         if pae_obj is None:
             self._no_data_message(figure, "Load a PAE .json file in Tab 1 first.")
@@ -700,11 +762,14 @@ class PAEAnalysis(ToolInstance):
         widget.setLayout(layout)
         return widget
 
-    def _get_single_model(self, warn=True):
+    def _get_selected_model(self, warn=True):
+        """The model currently chosen in self.model_selector - lets PAE
+        Analysis work with several atomic models open at once instead of
+        requiring exactly one."""
         models = [m for m in self.session.models.list() if hasattr(m, "residues")]
-        if len(models) != 1:
+        if not models:
             message = (
-                "PAE Analysis requires exactly one open atomic model with residue information. "
+                "No open atomic model with residue information found. "
                 "If your complex was opened as separate chains, combine them into one model first "
                 "(e.g. the ChimeraX 'combine' command), or open the multimer prediction as a single "
                 "structure."
@@ -713,12 +778,19 @@ class PAEAnalysis(ToolInstance):
             if warn:
                 show_error(self.tool_window.ui_area, "ChopChopMF", message)
             return None
-        return models[0]
+        model = self.model_selector.currentData()
+        if model is None or model not in models:
+            self._refresh_chain_list()
+            model = self.model_selector.currentData()
+        return model
 
-    def _refresh_chain_list(self):
+    def _on_model_selection_changed(self, _index):
+        self._refresh_chain_selectors_only()
+
+    def _refresh_chain_selectors_only(self):
         self.chain1_selector.clear()
         self.chain2_selector.clear()
-        model = self._get_single_model(warn=False)
+        model = self.model_selector.currentData()
         if model is None:
             return
         chains = sorted(set(res.chain_id for res in model.residues))
@@ -729,10 +801,23 @@ class PAEAnalysis(ToolInstance):
             self.chain1_selector.setCurrentText("A")
         if "B" in chains:
             self.chain2_selector.setCurrentText("B")
-        self.session.logger.info("Chain lists refreshed.")
+
+    def _refresh_chain_list(self):
+        models = [m for m in self.session.models.list() if hasattr(m, "residues")]
+        previous = self.model_selector.currentData()
+        self.model_selector.blockSignals(True)
+        self.model_selector.clear()
+        for m in models:
+            self.model_selector.addItem(f"#{m.id_string} {m.name}", userData=m)
+        if previous in models:
+            index = models.index(previous)
+            self.model_selector.setCurrentIndex(index)
+        self.model_selector.blockSignals(False)
+        self._refresh_chain_selectors_only()
+        self.session.logger.info("Model/chain lists refreshed.")
 
     def _load_json_file(self):
-        model = self._get_single_model()
+        model = self._get_selected_model()
         if model is None:
             return
         start_dir = str(Path.home())
@@ -794,7 +879,7 @@ class PAEAnalysis(ToolInstance):
         return {key: data[key] for key in ("iptm", "ptm") if key in data}
 
     def _run_pae_analysis(self):
-        model = self._get_single_model()
+        model = self._get_selected_model()
         if model is None:
             return
         if not self.json_loaded or getattr(model, "alphafold_pae", None) is None:
@@ -811,7 +896,10 @@ class PAEAnalysis(ToolInstance):
             return
 
         distance = self.distance_spinbox.value()
-        command = f"alphafold contacts /{chain1} to /{chain2} distance {distance}"
+        command = (
+            f"alphafold contacts #{model.id_string}/{chain1} to "
+            f"#{model.id_string}/{chain2} distance {distance}"
+        )
         if self.max_pae_checkbox.isChecked():
             command += f" maxPae {self.max_pae_spinbox.value()}"
         self.session.logger.info(f"Running command: {command}")
@@ -834,7 +922,13 @@ class PAEAnalysis(ToolInstance):
         run(self.session, "hide sel atoms")
         run(self.session, "select clear")
 
-    def _select_and_style_residues(self, residues):
+    def _select_and_style_residues(self, residues, verdict_color=None):
+        """`verdict_color`, if given (a hex color), flat-colors the whole
+        selection that color instead of the usual per-chain palette - used
+        by score verdict buttons (e.g. pDockQ/iLIS) so the 3D view matches
+        the green/amber/red badge already shown in the panel, rather than
+        chain identity, which isn't what those particular buttons are
+        highlighting."""
         residues = set(residues)
         for res in residues:
             self.session.logger.info(f"Residue: chain {res.chain_id}, number {res.number}, name {res.name}")
@@ -845,10 +939,13 @@ class PAEAnalysis(ToolInstance):
                 atom.selected = True
         run(self.session, "show sel")
         run(self.session, "style sel stick")
-        chain_ids = sorted({res.chain_id for res in residues})
-        for i, chain_id in enumerate(chain_ids):
-            color = _CHAIN_PALETTE[i % len(_CHAIN_PALETTE)]
-            run(self.session, f'color /{chain_id} & sel {color}')
+        if verdict_color is not None:
+            run(self.session, f"color sel {verdict_color}")
+        else:
+            chain_ids = sorted({res.chain_id for res in residues})
+            for i, chain_id in enumerate(chain_ids):
+                color = _CHAIN_PALETTE[i % len(_CHAIN_PALETTE)]
+                run(self.session, f'color /{chain_id} & sel {color}')
         run(self.session, "color sel byhetero")
         self._highlighted_residues = residues
 

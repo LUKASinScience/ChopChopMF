@@ -25,6 +25,7 @@ See claude_idee.md for the design this implements (v1 scope).
 
 import csv
 import io
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -45,7 +46,7 @@ from Qt.QtCore import Qt
 from .utils import (
     make_scrollable, make_guide_button, show_error, open_figure_dialog, GUIDE_BASE_URL, track_dialog,
     PDOCKQ_THRESHOLDS, PDOCKQ_LOW, ILIS_THRESHOLD, ILIS_HIGH, threshold_badge, pae_value_colors,
-    get_settings,
+    get_settings, CATEGORICAL_PALETTE,
 )
 from . import annotations
 
@@ -88,7 +89,13 @@ _KNOWN_ATTRS = {
     "chopchop_pae_lis": "PAE LIS",
     "chopchop_pae_clis": "PAE cLIS score",
     "chopchop_pae_ilis": "PAE iLIS",
+    "chopchop_pae_domain": "PAE domain #",
     "chopchop_pae_ipsae": "PAE ipSAE (d0chn)",
+    "chopchop_pae_ipsae_d0dom": "PAE ipSAE (d0dom)",
+    "chopchop_pae_ipsae_d0res": "PAE ipSAE (d0res)",
+    "chopchop_pae_pdockq2": "Interface pDockQ2",
+    "chopchop_pae_mpdockq": "Interface mpDockQ",
+    "chopchop_pae_salt_bridges": "Interface salt bridges",
     "chopchop_pae_contact_pae": "PAE (Å)",
     "chopchop_alphasync_asa": "AlphaSync SASA",
     "chopchop_alphasync_rsa": "AlphaSync RSA",
@@ -98,6 +105,7 @@ _KNOWN_ATTRS = {
     "chopchop_phospho_kinase": "Phospho kinase(s)",
     "chopchop_signal_organelle": "Signal/targeting organelle",
     "chopchop_tm_helix": "TM helix",
+    "chopchop_compare_deviation": "Structure Compare deviation (Å)",
 }
 
 # ChimeraX core itself (chimerax.atomic.structure.py, "Local model scoring")
@@ -155,10 +163,31 @@ _COLUMN_DESCRIPTIONS = {
                 "last a contact-residue of in PAE Analysis - >=0.223 is a high-confidence "
                 "interaction. One shared value for the whole interface, only set on the "
                 "actual contact residues.",
+    "PAE domain #": "Which PAE-based pseudo-rigid domain this residue belongs to (Croll, "
+                    "pae_to_domains - graph community clustering of the PAE matrix, low "
+                    "mutual PAE = moves together). Domain numbers are per-model, recomputed "
+                    "each time the Chart/Health Check runs - not stable identifiers across runs.",
     "PAE ipSAE (d0chn)": "ipSAE, fixed chain-length variant (Dunbrack, DunbrackLab/IPSAE) for "
                           "the chain-pair interface this residue was last a contact-residue "
                           "of in PAE Analysis - one shared value for the whole interface, "
                           "only set on the actual contact residues.",
+    "PAE ipSAE (d0dom)": "ipSAE, adaptive interface-size variant (Dunbrack, DunbrackLab/IPSAE) "
+                          "for the chain-pair interface this residue was last a contact-residue "
+                          "of in PAE Analysis - one shared value for the whole interface.",
+    "PAE ipSAE (d0res)": "ipSAE, per-residue adaptive variant (Dunbrack, DunbrackLab/IPSAE) for "
+                          "the chain-pair interface this residue was last a contact-residue of "
+                          "in PAE Analysis - one shared value for the whole interface.",
+    "Interface pDockQ2": "pDockQ2 (Zhu, Shenoy, Kundrotas & Elofsson 2023), a refit of pDockQ "
+                          "that also reads the PAE matrix, for the chain-pair interface this "
+                          "residue was last a contact-residue of in PAE Analysis - one shared "
+                          "value for the whole interface, only set on the actual contact residues.",
+    "Interface mpDockQ": "mpDockQ (Bryant et al. 2022), a refit of pDockQ for large assemblies, "
+                         "for the chain-pair interface this residue was last a contact-residue "
+                         "of in PAE Analysis - one shared value for the whole interface.",
+    "Interface salt bridges": "Salt bridge count (Barlow & Thornton 1983, 4 Å charged-atom "
+                              "criterion) for the chain-pair interface this residue was last a "
+                              "contact-residue of in PAE Analysis - one shared value for the "
+                              "whole interface, only set on the actual contact residues.",
     "PAE (Å)": "The actual predicted aligned error (Å), not a derived score - averaged over "
                "this residue's contacts (<=8 Å) with the other chain, same direction "
                "ChimeraX itself uses to color its PAE contact pseudobonds. Roughly <=12 Å is "
@@ -179,6 +208,10 @@ _COLUMN_DESCRIPTIONS = {
     "TM helix": "True if this residue is part of a candidate transmembrane helix (TM Helix tool: "
                 "DSSP alpha-helix + hydrophobicity threshold) - a heuristic call, not a calibrated "
                 "TMHMM-grade prediction.",
+    "Structure Compare deviation (Å)": "Per-residue Cα distance (Å) to the matched residue in the "
+                                        "other structure after ChimeraX's own superposition (Structure "
+                                        "Compare tool) - only set on residues actually superposed "
+                                        "(sequence-aligned and matched by the align command).",
 }
 
 
@@ -241,6 +274,198 @@ def _attr_badge_colors(attr_name, value):
         return None, None
     bg, fg, _label = badge
     return bg, fg
+
+
+def _make_badge_row(name, value_text, bg=None, fg=None):
+    """A single name/value row, value optionally shown as a colored badge -
+    shared by the Residue tab's per-residue dossier and the Chart popup's
+    Health Check section, so both look and behave identically."""
+    row_widget = QWidget()
+    row = QHBoxLayout()
+    row.setContentsMargins(4, 1, 4, 1)
+    name_label = QLabel(name)
+    bold_font = QFont()
+    bold_font.setBold(True)
+    name_label.setFont(bold_font)
+    row.addWidget(name_label)
+    value_label = QLabel(value_text)
+    if bg:
+        value_label.setStyleSheet(f"background-color: {bg}; color: {fg}; padding: 1px 6px; border-radius: 3px;")
+    row.addWidget(value_label)
+    row.addStretch()
+    row_widget.setLayout(row)
+    return row_widget
+
+
+# Cell Biology attributes counted (not badged - no citable "N hits is
+# good/bad" threshold exists for any of them) in the Health Check summary.
+_CELLBIO_ATTRS = ("chopchop_phospho_kinase", "chopchop_signal_organelle", "chopchop_tm_helix")
+
+# One representative attribute per analysis category, used only to count how
+# many categories have run at all for the "coverage" Health Check row - not
+# an exhaustive list of every attribute that category can produce.
+_CATEGORY_ATTRS = {
+    "PDBePISA": ("residue_score", "delta_g_score"),
+    "AlphaMissense": ("MissenseScores",),
+    "PAE Analysis": ("chopchop_pae_pdockq", "chopchop_pae_contact_pae"),
+    "AlphaSync": ("chopchop_alphasync_asa",),
+    "Cell Biology": _CELLBIO_ATTRS,
+    "Structure Compare": ("chopchop_compare_deviation",),
+}
+
+
+def _compute_pae_domain_rows(model, residues):
+    """Ordered list of (label, value_text, bg, fg) health-check rows, one
+    per PAE-based domain (see pae_domains.py) - "which parts of the protein
+    have what pLDDT," not just the one whole-protein average. Also writes
+    the domain index as a real residue attribute (chopchop_pae_domain), so
+    it shows up as a normal Chart column and can be colored via
+    `color byattribute` like every other tool's result. Returns [] if this
+    model has no PAE data loaded, or if networkx isn't importable for any
+    reason (defensive - it's a declared bundle dependency, so this should
+    not normally happen)."""
+    pae_obj = getattr(model, "alphafold_pae", None)
+    if pae_obj is None:
+        return []
+    try:
+        from . import pae_domains
+    except ImportError:
+        return []
+
+    domains = pae_domains.compute_pae_domains(pae_obj, residues)
+    if len(domains) < 2:
+        # A single domain covering the whole model isn't worth a dedicated
+        # row - it's the same information the plain "pLDDT" row above
+        # already shows.
+        domains = []
+
+    from chimerax.atomic import Residue
+    Residue.register_attr(model.session, "chopchop_pae_domain", "PAE Analysis", attr_type=int)
+    in_a_domain = set()
+    rows = []
+    for i, domain_residues in enumerate(domains, start=1):
+        in_a_domain.update(domain_residues)
+        for r in domain_residues:
+            r.chopchop_pae_domain = i
+        summary = pae_domains.summarize_domain(domain_residues)
+        if summary["mean_plddt"] is None:
+            continue
+        bg, fg = _plddt_colors(summary["mean_plddt"])
+        label = f"Domain {i} ({pae_domains.format_domain_label(summary)})"
+        value_text = f"{summary['mean_plddt']:.1f} avg pLDDT, {summary['plddt_confident_pct']:.0f}% confident (>=70)"
+        rows.append((label, value_text, bg, fg))
+    for r in residues:
+        if r not in in_a_domain:
+            try:
+                delattr(r, "chopchop_pae_domain")
+            except AttributeError:
+                pass
+    return rows
+
+
+def _compute_health_check(merged_by_residue, model=None):
+    """Ordered list of (label, value_text, bg, fg) rows for a one-glance
+    "is this structure/interface good?" summary - built entirely from
+    already-computed per-residue values (same dict _build_chart_rows()
+    assembles), reusing only already-established, citable badge thresholds
+    (_plddt_colors/_attr_badge_colors) - no new thresholds invented here.
+    A row is omitted entirely if the underlying data doesn't exist yet,
+    same "only show what's actually been computed" rule the Chart follows.
+
+    `model`, if given, additionally adds one row per PAE-based domain (see
+    _compute_pae_domain_rows) - omitted entirely if no model is passed or
+    the model has no PAE data loaded."""
+    rows = []
+    residues = list(merged_by_residue.keys())
+    if not residues:
+        return rows
+
+    plddt_values = []
+    for r in residues:
+        atom = r.principal_atom
+        if atom is not None:
+            plddt_values.append(atom.bfactor)
+    if plddt_values:
+        mean_plddt = sum(plddt_values) / len(plddt_values)
+        confident_pct = 100.0 * sum(1 for v in plddt_values if v >= 70) / len(plddt_values)
+        bg, fg = _plddt_colors(mean_plddt)
+        rows.append(("pLDDT", f"{mean_plddt:.1f} avg, {confident_pct:.0f}% confident (>=70)", bg, fg))
+
+    if model is not None:
+        rows.extend(_compute_pae_domain_rows(model, residues))
+
+    for attr_name, label in (("chopchop_pae_pdockq", "Interface pDockQ"), ("chopchop_pae_ilis", "Interface iLIS")):
+        value = next((merged_by_residue[r][attr_name] for r in residues
+                      if merged_by_residue[r].get(attr_name) not in (None, "")), None)
+        if value is not None:
+            bg, fg = _attr_badge_colors(attr_name, value)
+            rows.append((label, str(value), bg, fg))
+
+    cellbio_hits = sum(1 for r in residues if any(
+        merged_by_residue[r].get(attr) not in (None, "") for attr in _CELLBIO_ATTRS))
+    if cellbio_hits:
+        rows.append(("Cell Biology hits", f"{cellbio_hits} residue(s) flagged", None, None))
+
+    ran_count = sum(
+        1 for attrs in _CATEGORY_ATTRS.values()
+        if any(merged_by_residue[r].get(a) not in (None, "") for r in residues for a in attrs)
+    )
+    rows.append(("Analyses run", f"{ran_count} of {len(_CATEGORY_ATTRS)} tool categories", None, None))
+    return rows
+
+
+def _build_report_pdf(file_path, model_name, health_rows, headers, rows, draw_heatmap):
+    """Self-contained, multi-page PDF report via matplotlib's own PdfPages
+    (already a dependency - no new one): a title/Health Check page, an
+    Attribute Coverage heatmap page, then the full Chart table paginated
+    across as many pages as needed. `draw_heatmap` is a callable(figure)
+    that draws onto a fresh Figure - normally Investigate's own
+    _draw_coverage_heatmap bound to a specific model - kept as a parameter
+    so this stays reusable from cli.py's headless `chopchop report` command
+    without needing a full Qt ToolInstance."""
+    from matplotlib.backends.backend_pdf import PdfPages
+    from matplotlib.figure import Figure
+
+    generated = datetime.now().strftime("%Y-%m-%d %H:%M")
+    rows_per_page = 32
+
+    with PdfPages(file_path) as pdf:
+        title_fig = Figure(figsize=(8.5, 11))
+        ax = title_fig.add_subplot(111)
+        ax.axis("off")
+        ax.text(0.0, 1.0, "ChopChopMF Report", fontsize=20, fontweight="bold",
+                 va="top", transform=ax.transAxes)
+        ax.text(0.0, 0.95, f"{model_name} - generated {generated}", fontsize=10,
+                 color="#666666", va="top", transform=ax.transAxes)
+        ax.text(0.0, 0.88, "Health Check", fontsize=14, fontweight="bold",
+                 va="top", transform=ax.transAxes)
+        y = 0.82
+        for label, value_text, bg, fg in health_rows:
+            ax.text(0.0, y, label, fontsize=10, fontweight="bold", va="top", transform=ax.transAxes)
+            bbox = dict(boxstyle="round,pad=0.3", facecolor=bg, edgecolor="none") if bg else None
+            ax.text(0.32, y, value_text, fontsize=10, va="top", color=(fg or "#222222"),
+                     bbox=bbox, transform=ax.transAxes)
+            y -= 0.045
+        pdf.savefig(title_fig)
+
+        heatmap_fig = Figure(figsize=(8.5, 11))
+        draw_heatmap(heatmap_fig)
+        pdf.savefig(heatmap_fig)
+
+        for start in range(0, len(rows), rows_per_page):
+            chunk = rows[start:start + rows_per_page]
+            table_fig = Figure(figsize=(11, 8.5))
+            tax = table_fig.add_subplot(111)
+            tax.axis("off")
+            tax.set_title(
+                f"Residue Chart ({start + 1}-{start + len(chunk)} of {len(rows)})",
+                fontsize=11, loc="left",
+            )
+            table = tax.table(cellText=chunk, colLabels=headers, loc="center", cellLoc="left")
+            table.auto_set_font_size(False)
+            table.set_fontsize(6)
+            table.auto_set_column_width(col=list(range(len(headers))))
+            pdf.savefig(table_fig)
 
 
 class Investigate(ToolInstance):
@@ -403,21 +628,7 @@ class Investigate(ToolInstance):
         self._show_residue(residues[0])
 
     def _add_attr_row(self, name, value_text, bg=None, fg=None):
-        row_widget = QWidget()
-        row = QHBoxLayout()
-        row.setContentsMargins(4, 1, 4, 1)
-        name_label = QLabel(name)
-        bold_font = QFont()
-        bold_font.setBold(True)
-        name_label.setFont(bold_font)
-        row.addWidget(name_label)
-        value_label = QLabel(value_text)
-        if bg:
-            value_label.setStyleSheet(f"background-color: {bg}; color: {fg}; padding: 1px 6px; border-radius: 3px;")
-        row.addWidget(value_label)
-        row.addStretch()
-        row_widget.setLayout(row)
-        self.attrs_layout.addWidget(row_widget)
+        self.attrs_layout.addWidget(_make_badge_row(name, value_text, bg, fg))
 
     def _show_residue(self, residue):
         self._current_residue = residue
@@ -618,6 +829,11 @@ class Investigate(ToolInstance):
                 return None
             return next((m for m in self.session.models.list() if m.id_string == id_string), None)
 
+        health_group = QGroupBox("Health Check")
+        health_layout = QVBoxLayout()
+        health_group.setLayout(health_layout)
+        layout.addWidget(health_group)
+
         search_row = QHBoxLayout()
         search_row.addWidget(QLabel("Search residue #:"))
         search_input = QLineEdit()
@@ -630,15 +846,27 @@ class Investigate(ToolInstance):
         layout.addWidget(table)
         layout.addWidget(QLabel("Only the Notes column (last) is editable - edit a cell and press Enter to save."))
 
-        state = {"row_keys": [], "notes_col": None, "plddt_col": 3}
+        state = {"row_keys": [], "notes_col": None, "plddt_col": 3, "health_rows": []}
 
         def populate():
             m = current_popup_model()
             dialog.setWindowTitle(f"ChopChopMF - Investigate Chart - {m.name if m else 'no model'}")
+            self._clear_layout(health_layout)
             if m is None:
                 table.setRowCount(0)
                 table.setColumnCount(0)
+                state["health_rows"] = []
                 return
+            store = annotations.get_store(self.session, m)
+            merged_by_residue = self._merge_stored_and_live(m, store)
+            health_rows = _compute_health_check(merged_by_residue, model=m)
+            state["health_rows"] = health_rows
+            if health_rows:
+                for label, value_text, bg, fg in health_rows:
+                    health_layout.addWidget(_make_badge_row(label, value_text, bg, fg))
+            else:
+                health_layout.addWidget(QLabel("No analyses have been run on this model yet."))
+
             headers, rows, row_keys = self._build_chart_rows(m)
             state["row_keys"] = row_keys
             state["notes_col"] = len(headers) - 1
@@ -735,6 +963,22 @@ class Investigate(ToolInstance):
         )
         ai_export_button.clicked.connect(lambda: self._export_for_ai_analysis(dialog, current_popup_model()))
         button_row.addWidget(ai_export_button)
+
+        report_button = QPushButton("Generate Report…")
+        report_button.setToolTip(
+            "Save a multi-page PDF (Health Check + Attribute Coverage heatmap + "
+            "full Chart table) - open it in any PDF viewer, print or share it as-is."
+        )
+        report_button.clicked.connect(lambda: self._generate_report(dialog, current_popup_model()))
+        button_row.addWidget(report_button)
+
+        domain_color_button = QPushButton("Color by PAE domain")
+        domain_color_button.setToolTip(
+            "Color each PAE-based domain (see the Health Check above) a different color - "
+            "run Health Check first (needs PAE data loaded)."
+        )
+        domain_color_button.clicked.connect(lambda: self._color_by_pae_domain(dialog, current_popup_model()))
+        button_row.addWidget(domain_color_button)
         layout.addLayout(button_row)
 
         dialog.setLayout(layout)
@@ -935,6 +1179,44 @@ class Investigate(ToolInstance):
         except OSError as e:
             show_error(dialog, "ChopChopMF", f"Failed to save export:\n{e}")
 
+    def _generate_report(self, dialog, model=None):
+        if model is None:
+            show_error(dialog, "ChopChopMF", "Select a model first.")
+            return
+        store = annotations.get_store(self.session, model)
+        merged_by_residue = self._merge_stored_and_live(model, store)
+        health_rows = _compute_health_check(merged_by_residue, model=model)
+        headers, rows, _row_keys = self._build_chart_rows(model)
+
+        export_dir = get_settings(self.session).export_dir
+        file_path, _ = QFileDialog.getSaveFileName(
+            dialog, "Save Report As", str(Path(export_dir) / f"{model.name}_report.pdf"), "PDF Files (*.pdf)"
+        )
+        if not file_path:
+            return
+        try:
+            _build_report_pdf(
+                file_path, model.name, health_rows, headers, rows,
+                lambda figure: self._draw_coverage_heatmap(figure, model),
+            )
+        except OSError as e:
+            show_error(dialog, "ChopChopMF", f"Failed to save report:\n{e}")
+
+    def _color_by_pae_domain(self, dialog, model):
+        if model is None:
+            show_error(dialog, "ChopChopMF", "Select a model first.")
+            return
+        has_domain = any(getattr(r, "chopchop_pae_domain", None) is not None for r in model.residues)
+        if not has_domain:
+            show_error(
+                dialog, "ChopChopMF",
+                "No PAE-based domains found for this model - load PAE data via PAE Analysis's "
+                "\"Load .json file\" first, then reopen this Chart so Health Check can recompute them."
+            )
+            return
+        palette = ":".join(CATEGORICAL_PALETTE)
+        run(self.session, f"color byattribute chopchop_pae_domain #{model.id_string} palette {palette}")
+
     # ---------- Plots tab ----------
 
     def _create_plots_tab(self):
@@ -1060,8 +1342,8 @@ class Investigate(ToolInstance):
         self.scatter_x.blockSignals(False)
         self.scatter_y.blockSignals(False)
 
-    def _draw_coverage_heatmap(self, figure):
-        model = self._current_model()
+    def _draw_coverage_heatmap(self, figure, model=None):
+        model = model or self._current_model()
         if model is None:
             self._no_data_message(figure, "No model selected.")
             return

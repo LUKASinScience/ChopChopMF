@@ -2,7 +2,7 @@ from setuptools import setup, find_packages
 
 setup(
     name="ChimeraX-ChopChopMF",
-    version="1.4",
+    version="1.5",
     description="Visualization of a sequence alignment in 3D structure",
     long_description=(
         "This tool conducts an alignment of two amino acid sequences. "
@@ -39,6 +39,9 @@ setup(
             "src/phospho_sites.py",
             "src/signal_peptide.py",
             "src/transmembrane_helix.py",
+            "src/structure_comparison.py",
+            "src/pae_domains.py",
+            "src/cli.py",
 
         ]),
         # Include icon files
@@ -59,6 +62,7 @@ setup(
             "src/icons/phospho_icon.png",
             "src/icons/signal_icon.png",
             "src/icons/tm_helix_icon.png",
+            "src/icons/structure_compare_icon.png",
 
         ]),
     ],
