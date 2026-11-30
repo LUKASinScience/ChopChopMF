@@ -142,9 +142,9 @@ class ChopChopMFalignment(ToolInstance):
         color_command = "color byattribute MUSCLEalignment palette " + ":".join(palette)
         try:
             run(self.session, color_command)
-            print("Custom color scheme applied:", color_command)
+            self.session.logger.info(f"Custom color scheme applied: {color_command}")
         except Exception as e:
-            print("Error applying custom color scheme:", str(e))
+            self.session.logger.warning(f"Error applying custom color scheme: {e}")
 
     def browse_folder(self):
         folder_path = QFileDialog.getExistingDirectory(self.tool_window.ui_area, "Select Download Folder")
@@ -153,9 +153,9 @@ class ChopChopMFalignment(ToolInstance):
             get_settings(self.session).download_dir = folder_path
 
     def _refresh_model_list(self):
-        print("Refreshing model list...")
+        self.session.logger.info("Refreshing model list...")
         self.populate_combobox()
-        print("Model list refreshed.")
+        self.session.logger.info("Model list refreshed.")
 
     def populate_combobox(self):
         all_models, all_chains, all_modl_index, all_chains_with_index = self.select_models_and_chains(self.session)
@@ -209,11 +209,11 @@ class ChopChopMFalignment(ToolInstance):
             # Save the modified contents to the new file
             with open(new_file_path, "w") as file:
                 file.writelines(modified_lines)
-            print(f"Chain ID added successfully! Modified file saved as: {new_file_path}")
+            self.session.logger.info(f"Chain ID added successfully! Modified file saved as: {new_file_path}")
         except FileNotFoundError:
-            print("File not found. Please enter a valid file location and name.")
+            self.session.logger.warning("File not found. Please enter a valid file location and name.")
         except Exception as e:
-            print("An error occurred:", str(e))
+            self.session.logger.warning(f"An error occurred: {e}")
     
     
     def align(self):
@@ -230,7 +230,7 @@ class ChopChopMFalignment(ToolInstance):
         # --- Get input model and chain IDs from combobox ---
         selection = self.combobox.currentData()
         if not selection:
-            print("Could not determine model/chain from combobox selection.")
+            self.session.logger.warning("Could not determine model/chain from combobox selection.")
             show_error(self.tool_window.ui_area, "ChopChopMF",
                        "Could not determine model/chain from the combobox selection.")
             return
@@ -248,7 +248,7 @@ class ChopChopMFalignment(ToolInstance):
                 if ch.chain_id == chain:
                     start_resnum = ch.residues[0].number
                     break
-        print(f"Detected chain {chain} in model #{model} starting at residue {start_resnum}")
+        self.session.logger.info(f"Detected chain {chain} in model #{model} starting at residue {start_resnum}")
 
         # --- Get FASTA sequence of chosen chain ---
         run(self.session, f"sequence chain #{model}/{chain}")
@@ -289,7 +289,7 @@ class ChopChopMFalignment(ToolInstance):
                 fasta_file_path = os.path.join(output_dir, f"{sequence2}.fasta")
                 with open(fasta_file_path, "w") as fasta_file:
                     fasta_file.write(response.text)
-                print(f"FASTA file for {sequence2} downloaded successfully.")
+                self.session.logger.info(f"FASTA file for {sequence2} downloaded successfully.")
             else:
                 message = f"Failed to download FASTA file for UniProt ID: {sequence2}"
                 self.session.logger.warning(message)
@@ -333,8 +333,8 @@ class ChopChopMFalignment(ToolInstance):
             start_index = lines.index("\n") + 2
             sequence2_alignment = "".join(lines[start_index:]).strip().replace("\n", "")
 
-            print("Sequence 1 Alignment:", sequence1_alignment)
-            print("Sequence 2 Alignment:", sequence2_alignment)
+            self.session.logger.info(f"Sequence 1 Alignment: {sequence1_alignment}")
+            self.session.logger.info(f"Sequence 2 Alignment: {sequence2_alignment}")
 
             for residue1, residue2 in zip(sequence1_alignment, sequence2_alignment):
                 alignment.append([residue1, residue2])
@@ -370,7 +370,7 @@ class ChopChopMFalignment(ToolInstance):
             for (residue1, residue2), score in zip(alignment, scores):
                 writer.writerow([residue1, residue2, score])
 
-        print("Alignment results saved to:", output_file)
+        self.session.logger.info(f"Alignment results saved to: {output_file}")
 
         # --- Remove double quotes and save final CSV ---
         with open(output_file, "r") as inp:
@@ -442,7 +442,7 @@ class ChopChopMFalignment(ToolInstance):
             for row in data[1:-1]:
                 file.write("\t".join(row).strip('"') + "\n")
 
-        print("The updated data has been saved as", output_filename)
+        self.session.logger.info(f"The updated data has been saved as {output_filename}")
 
         # --- Color the model in ChimeraX ---
         self.add_chain_id(output_dir, output_filename, chain, model)
@@ -470,7 +470,7 @@ class ChopChopMFalignment(ToolInstance):
         shutil.copytree(output_dir, str(download_dir), dirs_exist_ok=True)
         #delete original output folder
         shutil.rmtree(output_dir)
-        print("Alignment downloaded in {}".format(download_dir))
+        self.session.logger.info("Alignment downloaded in {}".format(download_dir))
         
 
     def select_models_and_chains(self, session):

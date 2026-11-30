@@ -250,7 +250,7 @@ class DuplicateStructureTool(ToolInstance):
         model_id = self.model_selector.currentText().strip()
         chain_choice = self.chain_selector.currentText().strip()
         if not model_id:
-            print("Please select a model.")
+            self.session.logger.warning("Please select a model.")
             return
 
         specific_chain = chain_choice not in ("", ALL_CHAINS_LABEL)
@@ -268,7 +268,7 @@ class DuplicateStructureTool(ToolInstance):
             return
 
         created = ", ".join(f"#{nid}" for nid in new_ids)
-        print(f"Duplicated {what} -> {created}")
+        self.session.logger.info(f"Duplicated {what} -> {created}")
 
         if specific_chain:
             for nid in new_ids:
@@ -299,12 +299,11 @@ class DuplicateStructureTool(ToolInstance):
         map_id = self.map_selector.currentData()
         if not map_id or map_id.startswith("("):
             msg = "Please select a valid density map."
-            print(msg)
             self.session.logger.warning(msg)
             return
 
         cmd = f"measure center #{map_id}"
-        print(f"Executing: {cmd}")
+        self.session.logger.info(f"Executing: {cmd}")
         run(self.session, cmd)
 
     def _refresh_maps(self):
@@ -325,7 +324,7 @@ class DuplicateStructureTool(ToolInstance):
         sym = self.sym_group_box.currentText().strip()
         x, y, z = self.cx.value(), self.cy.value(), self.cz.value()
         cmd = f"sym #{model_id} {sym} center {x:.2f},{y:.2f},{z:.2f}"
-        print(f"Executing: {cmd}")
+        self.session.logger.info(f"Executing: {cmd}")
         run(self.session, cmd)
         self.sym_status.setText(f"Created symmetry copies for #{model_id} ({sym})")
 

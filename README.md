@@ -34,7 +34,7 @@ Most of them take `jsonFile <path>` to write the result as JSON for scripts and 
 
 ## Latest Version
 
-**Version 1.5** — see the [v1.5 release](https://github.com/LUKASinScience/ChopChopMF/releases/tag/v1.5) for what's new.
+**Version 1.5.1** — see the [v1.5.1 release](https://github.com/LUKASinScience/ChopChopMF/releases/tag/v1.5.1) for what's new.
 
 ## ChopChopMF on ChimeraX Toolshed 
 [ChopChopMF on ChimeraX](https://cxtoolshed.rbvi.ucsf.edu/apps/chimeraxchopchopmf)

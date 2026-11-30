@@ -90,7 +90,7 @@ def compute_contact_residues(residues1, residues2, cutoff=8.0):
 def compute_pdockq(residues1, residues2, cutoff=8.0):
     """pDockQ (Bryant, Pozzati & Elofsson, Nat Commun 13:1265, 2022).
 
-    x = mean(interface pLDDT) * log10(n_contacts + 1)
+    x = mean(interface pLDDT) * log10(n_contacts)
     pDockQ = 0.724 / (1 + exp(-0.052 * (x - 152.611))) + 0.018
 
     An interface contact is a pair of CB atoms (CA for glycine), one from each
@@ -108,7 +108,7 @@ def compute_pdockq(residues1, residues2, cutoff=8.0):
         return 0.0, n_contacts
 
     avg_plddt = float(np.mean(plddt_values))
-    x = avg_plddt * np.log10(n_contacts + 1)
+    x = avg_plddt * np.log10(n_contacts)
     pdockq = 0.724 / (1.0 + np.exp(-0.052 * (x - 152.611))) + 0.018
     return float(pdockq), n_contacts
 
@@ -130,8 +130,10 @@ def _prepare_pae_residues(residues, pae_obj, row_index):
 def compute_lis_clis_ilis(residues1, residues2, pae_obj, pae_cutoff=12.0, distance_cutoff=8.0):
     """LIS / cLIS / iLIS (Kim et al., bioRxiv 2024, doi:10.1101/2024.02.19.580970).
 
-    LIS: mean of (pae_cutoff - PAE_ij) / pae_cutoff over residue pairs (i in
-         residues1, j in residues2) with PAE_ij <= pae_cutoff (0.0 if none qualify).
+    LIS: mean of (pae_cutoff - PAE_ij) / pae_cutoff over residue pairs with
+         PAE_ij <= pae_cutoff, computed per direction (residues1 aligned /
+         residues2 scored, and the reverse; 0.0 for a direction with no
+         qualifying pair) and averaged over both directions, as in AFM-LIS lis.py.
     cLIS: the same, but additionally restricted to pairs whose CB (CA for
           glycine) atoms are within `distance_cutoff` Angstrom of each other.
     iLIS: sqrt(LIS * cLIS).
@@ -147,19 +149,24 @@ def compute_lis_clis_ilis(residues1, residues2, pae_obj, pae_cutoff=12.0, distan
 
     idx1 = [p[1] for p in prepared1]
     idx2 = [p[1] for p in prepared2]
-    pae_sub = pae_obj.pae_matrix[np.ix_(idx1, idx2)]
+    pae_matrix = pae_obj.pae_matrix
 
     atoms1 = [p[2] for p in prepared1]
     atoms2 = [p[2] for p in prepared2]
-    dist_sub = _distance_matrix(atoms1, atoms2)
+    close = _distance_matrix(atoms1, atoms2) <= distance_cutoff
 
-    scaled = np.clip((pae_cutoff - pae_sub) / pae_cutoff, 0.0, None)
-    confident = pae_sub <= pae_cutoff
-    lis = float(scaled[confident].mean()) if confident.any() else 0.0
+    def directional(pae_sub, close_sub):
+        scaled = np.clip((pae_cutoff - pae_sub) / pae_cutoff, 0.0, None)
+        confident = pae_sub <= pae_cutoff
+        combined = confident & close_sub
+        lis = float(scaled[confident].mean()) if confident.any() else 0.0
+        clis = float(scaled[combined].mean()) if combined.any() else 0.0
+        return lis, clis
 
-    close = dist_sub <= distance_cutoff
-    combined = confident & close
-    clis = float(scaled[combined].mean()) if combined.any() else 0.0
+    # AFM-LIS lis.py: mean of the two per-direction values (an empty direction counts as 0)
+    lis12, clis12 = directional(pae_matrix[np.ix_(idx1, idx2)], close)
+    lis21, clis21 = directional(pae_matrix[np.ix_(idx2, idx1)], close.T)
+    lis, clis = (lis12 + lis21) / 2, (clis12 + clis21) / 2
 
     ilis = float(np.sqrt(lis * clis)) if lis > 0 and clis > 0 else 0.0
     return lis, clis, ilis
@@ -361,7 +368,7 @@ def compute_mpdockq(residues1, residues2, cutoff=8.0):
     """mpDockQ (Bryant, Pozzati, Zhu, Shenoy, Kundrotas & Elofsson, "Predicting
     the structure of large protein complexes using AlphaFold and Monte Carlo
     tree search", Nat Commun 13:6028, 2022) - a refit of pDockQ's own
-    x = mean(interface pLDDT) * log10(n_contacts + 1) (same contact/interface
+    x = mean(interface pLDDT) * log10(n_contacts) (same contact/interface
     definition as compute_pdockq(), see that docstring) to a 4-parameter
     logistic fitted on large (10-30 chain) assemblies:
 
@@ -378,7 +385,7 @@ def compute_mpdockq(residues1, residues2, cutoff=8.0):
         return 0.0, n_contacts
 
     avg_plddt = float(np.mean(plddt_values))
-    x = avg_plddt * np.log10(n_contacts + 1)
+    x = avg_plddt * np.log10(n_contacts)
     mpdockq = 0.728 / (1.0 + np.exp(-0.098 * (x - 309.375))) + 0.262
     return float(mpdockq), n_contacts
 

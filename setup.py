@@ -2,7 +2,7 @@ from setuptools import setup, find_packages
 
 setup(
     name="ChimeraX-ChopChopMF",
-    version="1.5",
+    version="1.5.1",
     description="Visualization of a sequence alignment in 3D structure",
     long_description=(
         "This tool conducts an alignment of two amino acid sequences. "
@@ -68,7 +68,7 @@ setup(
     ],
     classifiers=[
         "Development Status :: 3 - Alpha",
-        "License :: Freeware",
+        "License :: OSI Approved :: GNU Affero General Public License v3",
         "Intended Audience :: Science/Research",
         "Programming Language :: Python :: 3",
         "Framework :: ChimeraX",

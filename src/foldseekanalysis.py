@@ -168,9 +168,9 @@ class FoldseekAnalysis(ToolInstance):
         
     def _refresh_model_list(self):
         """Refresh the dropdown to list currently open models in ChimeraX."""
-        print("Refreshing model list...")
+        self.session.logger.info("Refreshing model list...")
         self._populate_models_and_chains()
-        print("Model list refreshed.")
+        self.session.logger.info("Model list refreshed.")
         
     # Removed redundant get_models_and_chains, using select_models_and_chains instead
 
