@@ -12,7 +12,7 @@ agent drive ChopChopMF from a terminal.
 
 from types import SimpleNamespace
 
-from chimerax.core.commands import BoolArg, CmdDesc, StringArg, FloatArg, IntArg, EnumOf, SaveFileNameArg
+from chimerax.core.commands import BoolArg, CmdDesc, StringArg, FloatArg, IntArg, EnumOf, SaveFileNameArg, OpenFileNameArg
 from chimerax.map import MapArg
 from chimerax.atomic import AtomicStructureArg, AtomicStructuresArg
 
@@ -21,7 +21,7 @@ from . import scoring
 from . import annotations
 
 
-SCHEMA, VERSION = "chopchop/1", "1.5"
+SCHEMA, VERSION = "chopchop/1", "1.6"
 
 
 def _write_json(session, command, data, json_file, error=None):
@@ -32,8 +32,12 @@ def _write_json(session, command, data, json_file, error=None):
     import json
     body = {"schema": SCHEMA, "version": VERSION, "command": command, "ok": error is None}
     body.update({"error": error} if error is not None else data)
-    with open(json_file, "w", encoding="utf-8") as f:
-        json.dump(body, f, indent=2)
+    try:
+        with open(json_file, "w", encoding="utf-8") as f:
+            json.dump(body, f, indent=2)
+    except OSError as e:
+        session.logger.error(f"{command}: could not write {json_file}: {e}")
+        return
     session.logger.info(f"{command}: wrote {json_file}")
 
 
@@ -82,12 +86,13 @@ chopchop_phospho_desc = CmdDesc(
 
 
 def chopchop_kinome(session, structure, chain=None, uniprot=None, worm=True, restore=False, view="etd",
-                    plddt=70.0, sasa=5.0, json_file=None):
+                    plddt=70.0, sasa=5.0, table=None, csv_file=None, json_file=None):
     """AlphaFold Kinome lookup (CC BY-NC 4.0 data, fetched at run time) for the catalogued Ser/Thr
     phosphosites of `structure`; sets residue attributes chopchop_kinome_etd / _tier / _top1. With `worm`
     (default) the cartoon becomes a worm plot - radius and colour = ETD@10 (site trust) and thicker tubes on the
     catalogued sites (thickness = ETD only); `view` picks the colouring (etd, agree, family, gaps, links, overlay = motif predictor with
-    `plddt`/`sasa` filters vs Kinome: green agree, yellow other kinases, purple Kinome only, blue motif only); `restore true` brings back the previous cartoon and colours (e.g. pLDDT)."""
+    `plddt`/`sasa` filters vs Kinome: green agree, yellow other kinases, purple Kinome only, blue motif only; known = UniProt known
+    phosphosites vs Kinome; mydata = `table` (own csv/tsv with a position column) vs Kinome); `csvFile` writes an experiment shortlist; `restore true` brings back the previous cartoon and colours (e.g. pLDDT)."""
     import os
     from . import kinome
     if restore:
@@ -103,7 +108,6 @@ def chopchop_kinome(session, structure, chain=None, uniprot=None, worm=True, res
         sites = kinome.fetch_sites(uniprot)
     except Exception as e:
         return _fail(session, "chopchop kinome", f"AlphaFold DB request failed: {e}", json_file)
-    session.logger.info("chopchop kinome: " + kinome.remember_provenance(structure, uniprot))
     if not sites:
         session.logger.warning(f"chopchop kinome: no catalogued sites for {uniprot} (protein not covered, or wrong ID).")
     chains = _chain_seq_residues(structure, chain)
@@ -112,14 +116,16 @@ def chopchop_kinome(session, structure, chain=None, uniprot=None, worm=True, res
     if len(chains) > 1 and len({seq for _id, seq, _res in chains}) > 1:
         return _fail(session, "chopchop kinome", "this model has chains with different sequences, but one UniProt entry "
                      "describes one protein - pass `chain <id>`", json_file)
+    session.logger.info("chopchop kinome: " + kinome.remember_provenance(structure, uniprot))   # only after the checks above
     kinome.register_attrs(session)
     from chimerax.core.commands import run
     try:
         run(session, f"measure sasa {structure.atomspec}", log=False)
     except Exception:
         pass                                           # SASA stays 0
-    rows, annotated, view_rows, motif_hits = [], [], [], []
+    rows, annotated, view_rows, motif_hits, per_chain = [], [], [], [], []
     for chain_id, seq, residues in chains:
+        n_before = len(view_rows)
         motifs = {}
         for hit in cellbio.scan_phospho_sites(seq, residues, 101.0, -1.0):   # thresholds off: motif match only
             motifs[hit["residue"]] = [k for k, _c, _a in hit["kinases"]]
@@ -134,11 +140,36 @@ def chopchop_kinome(session, structure, chain=None, uniprot=None, worm=True, res
             rows.append({"chain": chain_id, "residue": f"{r.name}{r.number}", "etd": s["etd"], "tier": s["tier"],
                          "kinases": [{"name": n, "family": f, "p": p} for n, f, p in s["kinases"]],
                          "motifs": row["motifs"], "motif_agrees": row["agrees"]})
+        per_chain.append((seq, residues, view_rows[n_before:]))
     if sites and len(rows) < 0.8 * len(sites) * len(chains):
         session.logger.warning(f"chopchop kinome: only {len(rows)} of {len(sites) * len(chains)} catalogued site(s) match a Ser/Thr "
                                "at the same residue number - is this really that protein, with UniProt numbering?")
+    known = kinome.known_phosphosites(kinome.uniprot_entry(uniprot))
+    all_res = [r for _id, _seq, rs in chains for r in rs]
+    user = {}
+    if table:
+        try:
+            with open(table, encoding="utf-8-sig") as f:
+                parsed, other = kinome.parse_user_table(f.read(), uniprot)
+        except (OSError, ValueError) as e:
+            return _fail(session, "chopchop kinome", f"could not read `table`: {e}", json_file)
+        user, missed = kinome.match_user_sites(all_res, parsed)
+        for r, fc in user.items():
+            r.chopchop_user_fc = fc
+        session.logger.info(f"chopchop kinome: my table - {len(user)} site(s) matched, {len(missed)} not found or of another residue type, "
+                            f"{other} row(s) of other proteins skipped.")
+    if view == "mydata" and not user:
+        return _fail(session, "chopchop kinome", "view mydata needs `table <file>` with at least one matching site", json_file)
+    if csv_file:
+        try:
+            kinome.write_shortlist(csv_file, [r for seq, res, vr in per_chain
+                                              for r in kinome.shortlist_rows(vr, seq, res, known, user or None)])
+        except OSError as e:
+            return _fail(session, "chopchop kinome", f"could not write {csv_file}: {e}", json_file)
+        session.logger.info(f"chopchop kinome: shortlist written to {csv_file} ({kinome.RECOMMENDED_NOTE}).")
     if worm and annotated:
-        kinome.apply_view(session, structure, view_rows, kinome.VIEW_KEYS.index(view), set(motif_hits))
+        ref = {"mydata": set(user), "known": {r for r in all_res if r.number in known}}.get(view, set(motif_hits))
+        kinome.apply_view(session, structure, view_rows, kinome.VIEW_KEYS.index(view), ref)
     session.logger.info(f"chopchop kinome ({uniprot}): {len(rows)} catalogued site(s) matched. {kinome.KINOME_LICENSE}")
     _write_json(session, "chopchop kinome", {"uniprot": uniprot, "sites": rows, "license": kinome.KINOME_LICENSE}, json_file)
 
@@ -146,8 +177,8 @@ def chopchop_kinome(session, structure, chain=None, uniprot=None, worm=True, res
 chopchop_kinome_desc = CmdDesc(
     required=[("structure", AtomicStructureArg)],
     keyword=[("chain", StringArg), ("uniprot", StringArg), ("worm", BoolArg), ("restore", BoolArg),
-             ("view", EnumOf(["etd", "agree", "family", "gaps", "links", "overlay"])),
-             ("plddt", FloatArg), ("sasa", FloatArg), ("json_file", SaveFileNameArg)],
+             ("view", EnumOf(["etd", "agree", "family", "gaps", "links", "overlay", "mydata", "known"])),
+             ("plddt", FloatArg), ("sasa", FloatArg), ("table", OpenFileNameArg), ("csv_file", SaveFileNameArg), ("json_file", SaveFileNameArg)],
     synopsis="Look up AlphaFold Kinome kinase predictions for the phosphosites of a model (ChopChopMF Cell Biology)",
 )
 

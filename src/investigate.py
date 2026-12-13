@@ -810,7 +810,7 @@ class Investigate(ToolInstance):
             atom = r.principal_atom
             plddt = f"{atom.bfactor:.1f}" if atom is not None else ""
             row = [r.chain_id, str(r.number), r.name, plddt]
-            row.extend(str(merged.get(name, "")) for name in attr_names)
+            row.extend("" if merged.get(name) is None else str(merged[name]) for name in attr_names)
             row.append(note["text"] if note else "")
             rows.append(row)
             row_keys.append((r.chain_id, r.number))
@@ -1028,7 +1028,7 @@ class Investigate(ToolInstance):
                 atom = r.principal_atom
                 plddt = f"{atom.bfactor:.1f}" if atom is not None else ""
                 row = [model_label, r.chain_id, str(r.number), r.name, plddt]
-                row.extend(str(merged.get(name, "")) for name in _KNOWN_ATTRS)
+                row.extend("" if merged.get(name) is None else str(merged[name]) for name in _KNOWN_ATTRS)
                 row.append(note["text"] if note else "")
                 rows.append(row)
         return headers, rows

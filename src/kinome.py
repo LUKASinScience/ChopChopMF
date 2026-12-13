@@ -106,12 +106,16 @@ _snapshots = {}
 
 VIEWS = ["Worm: site trust (ETD)", "Worm + motif agreement", "Worm + kinase family", "Gaps: trusted but buried/ordered",
          "Worm + links: nearby sites, same family",
-         "Overlay: motif predictor vs AlphaFold Kinome"]
-VIEW_KEYS = ["etd", "agree", "family", "gaps", "links", "overlay"]
+         "Overlay: motif predictor vs AlphaFold Kinome",
+         "Overlay: my phosphosite table vs AlphaFold Kinome",
+         "Overlay: UniProt known phosphosites vs AlphaFold Kinome"]
+VIEW_KEYS = ["etd", "agree", "family", "gaps", "links", "overlay", "mydata", "known"]
 # overlay classes: colour, legend text
 OVERLAY_NOTE = "Tube thickness = AlphaFold Kinome score (ETD@10) only; the motif predictor never changes thickness."
 OVERLAY = [("#1baf7a", "both: kinase family agrees"), ("#eda100", "both: other kinases"),
            ("#8e44cc", "Kinome only"), ("#2a78d6", "motif only")]
+# reference overlays (my table / UniProt): colour, legend text
+REF_OVERLAY = [("#1baf7a", "reference and Kinome"), ("#8e44cc", "Kinome only"), ("#2a78d6", "reference only")]
 _AGREE = {True: "#1baf7a", False: "#d03b3b", None: "#9a9a9a"}          # motif family in top 10 / not / no motif hit
 _FAMILY = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#4a3aa7", "#0f9b8e", "#c0399f", "#9a8b1f", "#8a5a2b"]
 
@@ -191,19 +195,26 @@ def apply_view(session, structure, rows, mode=0, motif_hits=()):
         elif mode == 3:                     # gap: trusted AND ordered AND buried = what motif/exposure filters miss
             gap = s["etd"] >= 2.25 and (r["plddt"] or 0) >= 70 and (r["sasa"] or 0) < 25
             colors[res], widths[res] = ("#ff7f00", 4.0) if gap else ("#707070", 0.0)
+        elif mode in (6, 7):
+            colors[res] = REF_OVERLAY[0][0] if res in motif_hits else REF_OVERLAY[1][0]
         else:
             colors[res] = (OVERLAY[0][0] if r["agrees"] else OVERLAY[1][0]) if res in motif_hits else OVERLAY[2][0]
     only = []
-    if mode == 5:
+    if mode in (5, 6, 7):                   # `motif_hits` = the reference set: motif hits / my table / UniProt known sites
         only = [r for r in motif_hits if r not in widths and r.name.upper() in _ONE]   # Tyr: Kinome is Ser/Thr only
-        for r in only:                      # motif-only: colour only, never a width (width = AlphaFold Kinome score only)
-            colors[r] = OVERLAY[3][0]
+        for r in only:                      # reference-only: colour only, never a width (width = AlphaFold Kinome score only)
+            colors[r] = OVERLAY[3][0] if mode == 5 else REF_OVERLAY[2][0]
     apply_sites(session, structure, widths, colors, etd_key=mode in (0, 4))
     if mode == 5:
         n = [sum(1 for r in rows if r["residue"] in motif_hits and bool(r["agrees"]) == a) for a in (True, False)]
         session.logger.info(f"Overlay - agree {n[0]} (green), motif+Kinome but different kinases {n[1]} (yellow), "
                             f"Kinome only {len(rows) - n[0] - n[1]} (purple), motif only {len(only)} (blue). "
                             "Tube width = AlphaFold Kinome ETD@10 only; motif-only sites (blue) keep the normal backbone width.")
+    if mode in (6, 7):
+        both = sum(1 for r in rows if r["residue"] in motif_hits)
+        session.logger.info(f"Overlay with {'my table' if mode == 6 else 'UniProt known sites'} - in both {both} (green), "
+                            f"Kinome only {len(rows) - both} (purple), reference only {len(only)} (blue). "
+                            "Thickness = AlphaFold Kinome ETD@10 only.")
     if mode == 4:
         _links(session, structure, rows, fam)
     return fam if mode in (2, 4) else None
@@ -253,6 +264,7 @@ def register_attrs(session):
     Residue.register_attr(session, "chopchop_kinome_tier", "AlphaFold Kinome", attr_type=str)
     Residue.register_attr(session, "chopchop_kinome_top1", "AlphaFold Kinome", attr_type=str)
     Residue.register_attr(session, "chopchop_kinome_etd", "AlphaFold Kinome", attr_type=float)
+    Residue.register_attr(session, "chopchop_user_fc", "AlphaFold Kinome", attr_type=float)   # from the user's own table
 
 
 def annotate(residues, sites, motifs=None):
@@ -280,17 +292,27 @@ AFK_SPECIES = {9606: "human", 10090: "mouse", 7227: "fly", 6239: "worm", 559292:
 _org_cache, _provenance, _uniprot = {}, {}, {}
 
 
-def organism(uniprot):
-    """(scientific name, taxon id) of a UniProt entry via rest.uniprot.org, cached; (None, None) if unavailable."""
-    if uniprot not in _org_cache:
+_entry_cache = {}
+
+
+def uniprot_entry(uniprot):
+    """UniProt JSON (organism + modified residues) via rest.uniprot.org, one request, cached; None if unavailable."""
+    if uniprot not in _entry_cache:
         try:
             import requests
-            org = requests.get(f"https://rest.uniprot.org/uniprotkb/{uniprot}", params={"fields": "organism_name,organism_id", "format": "json"},
-                               timeout=6).json()["organism"]
-            _org_cache[uniprot] = (org["scientificName"], org["taxonId"])
+            data = requests.get(f"https://rest.uniprot.org/uniprotkb/{uniprot}",
+                                params={"fields": "organism_name,organism_id,ft_mod_res", "format": "json"}, timeout=10).json()
+            _org_cache[uniprot] = (data["organism"]["scientificName"], data["organism"]["taxonId"])
+            _entry_cache[uniprot] = data
         except Exception:
-            return (None, None)             # not cached: a later call may succeed
-    return _org_cache[uniprot]
+            return None                     # not cached: a later call may succeed
+    return _entry_cache[uniprot]
+
+
+def organism(uniprot):
+    """(scientific name, taxon id) of a UniProt entry, cached; (None, None) if unavailable."""
+    uniprot_entry(uniprot)
+    return _org_cache.get(uniprot, (None, None))
 
 
 def remember_provenance(structure, uniprot):
@@ -329,3 +351,130 @@ def health_rows(structure):
 
 def provenance_for(structure):
     return _provenance.get(structure, "Organism not determined yet - run the AlphaFold Kinome fetch in Phospho Sites.")
+
+
+# ---------------------------------------------------------------- reference sites, own data, shortlist
+CAVEATS = (
+    "How to read AlphaFold Kinome results\n\n"
+    "- A prediction says a kinase is biochemically compatible with a site. It does not say the site is phosphorylated in "
+    "your cells: expression, location and timing are not part of it.\n"
+    "- The true kinase is often not rank 1 (in the authors' human benchmark the median rank was 12 of 372), so do not read the top 3 as the answer.\n"
+    "- Only Ser/Thr. Tyrosine sites are not covered, and a site missing from the catalogue is not 'unlikely', just not covered.\n"
+    "- Trained on human and mouse; fly, worm and the two yeasts rest on much less evidence.\n"
+    "- The benchmarks come from the authors and the manuscript is not yet peer reviewed.\n"
+    "- Motif predictor and Kinome may share ideas and data, so agreement is a hint, not independent confirmation.\n"
+    "- 'Recommended' sites and the S/T to A/D lists are a heuristic for planning experiments, not a published rule. "
+    "Aspartate/glutamate only approximate a phosphate.\n"
+    "- Check that residue numbers match UniProt (true for AlphaFold DB models).")
+RECOMMENDED_NOTE = "recommended = tier high/very high and SASA > 5 A^2 (own heuristic, not a published threshold)"
+_AA3 = {"SER": "S", "THR": "T", "TYR": "Y"}
+
+
+def known_phosphosites(entry):
+    """{residue number: (UniProt description, [evidence codes])} for the 'Modified residue' features that are phosphorylations."""
+    out = {}
+    for f in (entry or {}).get("features", []):
+        d = f.get("description", "")
+        if f.get("type") == "Modified residue" and d.lower().startswith("phospho"):
+            out[f["location"]["start"]["value"]] = (d.split(";")[0], sorted({e.get("evidenceCode", "") for e in f.get("evidences", [])}))
+    return out
+
+
+def known_text(info):
+    """Short text for a known_phosphosites() value; 'ECO:0000250' = assigned by sequence similarity, 'ECO:0000269' = experimental."""
+    if info is None:
+        return "-"
+    names = {"ECO:0000250": "by similarity", "ECO:0000269": "experimental"}
+    return f"{info[0]} ({', '.join(names.get(c, c) for c in info[1]) or 'no evidence code'})"
+
+
+def parse_user_table(text, uniprot=None):
+    """Read the user's own phosphosite table (csv/tsv/semicolon) with a header row. Needs a column named position/site/residue
+    (cell like 'S19', 'pS19', 'T406' or '406'); optional 'uniprot/accession/protein' (rows of other proteins are skipped) and
+    'fold/fc/log2/ratio'. Returns ({position: (S/T/Y or None, fold change or None)}, number of rows skipped for another protein)."""
+    import csv
+    import io
+    lines = [ln for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+    if len(lines) < 2:
+        raise ValueError("the table needs a header row and at least one data row")
+    delim = max(",;\t", key=lines[0].count)
+    rows = list(csv.reader(lines, delimiter=delim))
+    head = [h.strip().lower() for h in rows[0]]
+
+    def col(*keys):
+        return next((i for i, h in enumerate(head) if any(k in h for k in keys)), None)
+    cpos, cacc, cfc = col("position", "site", "residue", "pos"), col("uniprot", "accession", "protein", "entry"), col("fold", "fc", "log2", "ratio")
+    if cpos is None:
+        raise ValueError("no column named position, site or residue")
+    sites, other = {}, 0
+    for r in rows[1:]:
+        if len(r) <= cpos:
+            continue
+        if cacc is not None and uniprot and len(r) > cacc and uniprot.upper() not in r[cacc].upper():
+            other += 1
+            continue
+        m = re.search(r"(?:^|[^A-Za-z])p?([STY])?(\d+)\s*$", r[cpos].strip(), re.I)
+        if m is None:
+            continue
+        fc = None
+        if cfc is not None and len(r) > cfc:
+            try:
+                fc = float(r[cfc].replace(",", "."))
+            except ValueError:
+                pass
+        sites[int(m.group(2))] = ((m.group(1) or "").upper() or None, fc)
+    return sites, other
+
+
+def match_user_sites(residues, user):
+    """({residue: fold change or None}, [(position, letter) not found or of another type]) for parse_user_table() output."""
+    by = {r.number: r for r in residues}
+    hit, missed = {}, []
+    for pos, (aa, fc) in sorted(user.items()):
+        r = by.get(pos)
+        if r is None or _AA3.get(r.name.upper()) is None or (aa and _AA3[r.name.upper()] != aa):
+            missed.append((pos, aa))
+        else:
+            hit[r] = fc
+    return hit, missed
+
+
+def context(seq, residues, residue, n=7):
+    """Sequence around `residue` (+-n), the site in brackets; seq/residues as cellbio.sequence_and_residues() returns them."""
+    i = residues.index(residue)
+    return seq[max(0, i - n):i] + "[" + seq[i] + "]" + seq[i + 1:i + 1 + n]
+
+
+def recommended(row):
+    return row["site"]["tier"] in ("high", "very high") and (row["sasa"] or 0) > 5
+
+
+def shortlist_rows(view_rows, seq, residues, known=None, user=None):
+    """CSV rows for experiment planning: one per catalogued site, best ETD first. `known` = known_phosphosites(), `user` = {residue: fc}."""
+    out = []
+    for r in sorted(view_rows, key=lambda x: -x["site"]["etd"]):
+        res, s = r["residue"], r["site"]
+        letter = _AA3.get(res.name.upper(), "?")
+        fc = (user or {}).get(res, "absent") if user else "-"
+        out.append({
+            "chain": res.chain_id, "residue": f"{letter}{res.number}", "ETD@10": s["etd"], "tier": s["tier"],
+            "recommended": "yes" if recommended(r) else "no",
+            "top_kinases": "; ".join(f"{n} {p:.2f}" for n, _f, p in s["kinases"][:5]),
+            "motif_vs_kinome": "no motif hit" if r["agrees"] is None else ("family in top 10" if r["agrees"] else "family not in top 10"),
+            "pLDDT": round(r["plddt"] or 0, 1), "SASA": round(r["sasa"] or 0, 1),
+            "uniprot_known": known_text((known or {}).get(res.number)),
+            "my_table": "-" if not user else ("not in table" if fc == "absent" else ("yes" if fc is None else f"yes, FC {fc}")),
+            "context_pm7": context(seq, residues, res),
+            "non_phosphorylatable": f"{letter}{res.number}A",
+            "phosphomimetic": f"{letter}{res.number}D / {letter}{res.number}E",
+        })
+    return out
+
+
+def write_shortlist(path, rows):
+    import csv
+    with open(path, "w", newline="") as f:
+        f.write(f"# AlphaFold Kinome shortlist. {RECOMMENDED_NOTE}. Asp/Glu only approximate a phosphate. {KINOME_LICENSE}\n")
+        w = csv.DictWriter(f, fieldnames=list(rows[0]) if rows else ["chain"])
+        w.writeheader()
+        w.writerows(rows)

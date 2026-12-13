@@ -53,3 +53,48 @@ def test_annotate_and_health_rows():
     kinome._org_cache["P12345"] = ("Homo sapiens", 9606)
     assert kinome.health_rows(m)[-1][1] == "covered (human data)"
     assert kinome.health_rows(S("1abc", "")) == []
+
+
+class _R:                                                                 # hashable stand-in for a residue
+    def __init__(self, number, name, chain_id="A"):
+        self.number, self.name, self.chain_id = number, name, chain_id
+
+
+def test_user_table_and_matching():
+    text = "UniProt;Site;log2FC\nQ11111;S100;1,5\nQ11111;pT200;-0.5\nQ22222;S5;3\nQ11111;Y7;2\nQ11111;300;x\nQ11111;nonsense;1\n"
+    user, other = kinome.parse_user_table(text, "Q11111")
+    assert user == {100: ("S", 1.5), 200: ("T", -0.5), 7: ("Y", 2.0), 300: (None, None)} and other == 1
+    res = [_R(100, "SER"), _R(200, "SER"), _R(300, "THR")]                # 200 is a Ser, the table says Thr
+    hit, missed = kinome.match_user_sites(res, user)
+    assert hit == {res[0]: 1.5, res[2]: None} and missed == [(7, "Y"), (200, "T")]
+    for bad in ("", "a,b\n1,2\n"):
+        try:
+            kinome.parse_user_table(bad)
+            assert False
+        except ValueError:
+            pass
+
+
+def test_known_sites_and_shortlist():
+    entry = {"features": [
+        {"type": "Modified residue", "description": "Phosphothreonine; by AKT1", "location": {"start": {"value": 100}},
+         "evidences": [{"evidenceCode": "ECO:0000269"}]},
+        {"type": "Modified residue", "description": "Phosphoserine", "location": {"start": {"value": 200}}, "evidences": [{"evidenceCode": "ECO:0000250"}]},
+        {"type": "Modified residue", "description": "N6-acetyllysine", "location": {"start": {"value": 5}}, "evidences": []}]}
+    known = kinome.known_phosphosites(entry)
+    assert set(known) == {100, 200} and kinome.known_text(known[100]) == "Phosphothreonine (experimental)"
+    assert kinome.known_text(known[200]) == "Phosphoserine (by similarity)" and kinome.known_text(None) == "-"
+    seq, res = "MKTSAAATGGGGGGG", [_R(i + 1, "THR") for i in range(15)]
+    assert kinome.context(seq, res, res[2]) == "MK[T]SAAATGG"
+    rows = [{"residue": res[2], "site": sites[100], "agrees": True, "plddt": 40.0, "sasa": 30.0},
+            {"residue": res[3], "site": sites[200], "agrees": None, "plddt": 90.0, "sasa": 1.0}]
+    out = kinome.shortlist_rows(rows, seq, res, {3: known[100]}, {res[2]: 2.0})
+    assert [o["residue"] for o in out] == ["T3", "T4"]                    # best ETD first
+    assert (out[0]["recommended"], out[1]["recommended"]) == ("yes", "no")
+    assert out[0]["uniprot_known"].startswith("Phosphothreonine") and out[0]["my_table"] == "yes, FC 2.0" and out[1]["my_table"] == "not in table"
+    assert out[0]["non_phosphorylatable"] == "T3A" and out[0]["phosphomimetic"] == "T3D / T3E"
+
+
+def test_investigate_shows_no_none_text():
+    src = (here.parent / "src" / "investigate.py").read_text()
+    assert "str(merged.get(name, \"\"))" not in src                        # None attributes must render as empty cells
