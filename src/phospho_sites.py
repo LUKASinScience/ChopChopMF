@@ -36,6 +36,8 @@ from Qt.QtCore import Qt
 from .utils import make_scrollable, make_guide_button, busy_cursor, show_error, open_figure_dialog, CELLBIO_PALETTE, MIN_TAB_HEIGHT
 from . import cellbio, kinome
 
+_HEADER_PAD = 280    # px of the shared guide button + chain selector above the tabs
+
 _KINASE_COLORS = {
     name: CELLBIO_PALETTE[i % len(CELLBIO_PALETTE)]
     for i, (name, *_rest) in enumerate(cellbio.PHOSPHO_MOTIFS)
@@ -107,7 +109,7 @@ class PhosphoSites(ToolInstance):
         motif_restore.clicked.connect(self._restore_view)
         layout.addWidget(motif_restore)
         page.setLayout(layout)
-        tabs.addTab(make_scrollable(page, max(MIN_TAB_HEIGHT, page.sizeHint().height() + 280)), "Motif Predictor")
+        tabs.addTab(make_scrollable(page, max(MIN_TAB_HEIGHT, page.sizeHint().height() + _HEADER_PAD)), "Motif Predictor")
 
         page = QWidget()
         layout = QVBoxLayout()
@@ -132,12 +134,13 @@ class PhosphoSites(ToolInstance):
         self.view_selector.addItems(kinome.VIEWS)
         layout.addWidget(self.view_selector)
         self.worm_button = QPushButton("Show selected view")
-        self.worm_button.setToolTip("Cartoon radius and colour = ETD@10; catalogued sites as spheres.")
+        self.worm_button.setToolTip("Tube thickness = AlphaFold Kinome score (ETD@10) at the catalogued sites; colour depends on the view.")
         self.worm_button.clicked.connect(self._show_worm)
         self.worm_button.setEnabled(False)
         layout.addWidget(self.worm_button)
         self.scatter_button = QPushButton("Scatter: ETD vs pLDDT / SASA…")
         self.scatter_button.clicked.connect(self._show_scatter)
+        self.scatter_button.setEnabled(False)
         layout.addWidget(self.scatter_button)
         self.restore_button = QPushButton("Restore previous cartoon / colours")
         self.restore_button.clicked.connect(self._restore_view)
@@ -149,9 +152,10 @@ class PhosphoSites(ToolInstance):
             label.setWordWrap(True)
             return label
 
-        layout.addWidget(QLabel("<b>Site trust (ETD@10)</b>: expected number of true kinases among the 10 top-ranked; "
-                                "tube thickness and colour (higher = more reliable)."))
-        layout.itemAt(layout.count() - 1).widget().setWordWrap(True)
+        trust = QLabel("<b>Site trust (ETD@10)</b>: expected number of true kinases among the 10 top-ranked; "
+                       "tube thickness and colour (higher = more reliable).")
+        trust.setWordWrap(True)
+        layout.addWidget(trust)
         layout.addWidget(chips([(kinome.etd_color(mid), "black", f"{rng} {name}") for name, rng, mid in kinome.TIERS]))
         layout.addWidget(QLabel("<b>Overlay view</b> (motif thresholds from the other tab):"))
         layout.addWidget(chips([(c, "white", txt) for c, txt in kinome.OVERLAY]))
@@ -160,7 +164,7 @@ class PhosphoSites(ToolInstance):
         layout.addWidget(note)
         page.setLayout(layout)
         # open tall enough to show every button without scrolling (page hint + shared header above the tabs)
-        tabs.addTab(make_scrollable(page, max(MIN_TAB_HEIGHT, page.sizeHint().height() + 280)), "AlphaFold Kinome")
+        tabs.addTab(make_scrollable(page, max(MIN_TAB_HEIGHT, page.sizeHint().height() + _HEADER_PAD)), "AlphaFold Kinome")
 
         self.tool_window.ui_area.setLayout(outer)
         self._refresh_chain_list()
@@ -249,8 +253,13 @@ class PhosphoSites(ToolInstance):
             self._kinome = sorted(rows, key=lambda r: -r["site"]["etd"])
             self._kinome_chain, self._kinome_structure = chain, s
             self.session.logger.info(f"Phospho Sites: {len(rows)} catalogued AFK site(s) matched ({uniprot}). {kinome.KINOME_LICENSE}")
-            self.worm_button.setEnabled(bool(rows))
-            self.kinome_results_button.setEnabled(bool(rows))
+            for button in (self.worm_button, self.kinome_results_button, self.scatter_button):
+                button.setEnabled(bool(rows))
+            if not rows:
+                show_error(self.tool_window.ui_area, "ChopChopMF",
+                           f"No catalogued AlphaFold Kinome sites match this chain ({uniprot}): the protein may not be covered, "
+                           "the ID may be wrong, or the residue numbering differs from UniProt.")
+                return
             self._show_kinome_results()
 
     def _kinome_chain_alive(self):
@@ -258,8 +267,8 @@ class PhosphoSites(ToolInstance):
         chain = self._kinome_chain
         if chain is None or self._kinome_structure.deleted:
             self._kinome, self._kinome_chain, self._kinome_structure = [], None, None
-            self.worm_button.setEnabled(False)
-            self.kinome_results_button.setEnabled(False)
+            for button in (self.worm_button, self.kinome_results_button, self.scatter_button):
+                button.setEnabled(False)
             show_error(self.tool_window.ui_area, "ChopChopMF", "The model of the fetched Kinome data was closed - fetch again.")
             return None
         return chain
@@ -294,7 +303,6 @@ class PhosphoSites(ToolInstance):
             for ax, key in zip(axes, cols):
                 pts = ax.scatter([r[key] or 0 for r in rows], [r["site"]["etd"] for r in rows],
                                  c=[kinome.etd_color(r["site"]["etd"]) for r in rows], edgecolor="black", s=70, picker=True)
-                pts._rows = rows
                 ax.set_xlabel(cols[key]); ax.set_ylabel("ETD@10")
                 for lo in (1.25, 1.75, 2.25, 2.75):
                     ax.axhline(lo, color="gray", lw=0.5, ls=":")

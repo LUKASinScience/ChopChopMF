@@ -47,15 +47,16 @@ def fetch_sites(uniprot, top=10):
     """{residue_number: {"aa", "etd", "tier", "kinases": [(name, family, P), ...]}} for every
     catalogued Ser/Thr phosphosite of `uniprot` (empty dict if AFK has none). Cached per session.
     Raises requests exceptions on network errors."""
-    if uniprot not in _cache:
+    key = (uniprot, top)
+    if key not in _cache:
         import requests
         r = requests.get(API + uniprot, timeout=60)
         if r.status_code == 404:
-            _cache[uniprot] = {}
+            _cache[key] = {}
         else:
             r.raise_for_status()
-            _cache[uniprot] = parse_sites(r.json(), top)
-    return _cache[uniprot]
+            _cache[key] = parse_sites(r.json(), top)
+    return _cache[key]
 
 
 def parse_sites(payload, top=10):
@@ -76,6 +77,8 @@ def motif_agrees(motif_names, site):
 
 
 def top1_text(site):
+    if not site["kinases"]:
+        return "-"
     name, _fam, p = site["kinases"][0]
     return f"{name} (P={p:.2f})"
 
@@ -119,8 +122,16 @@ def family_colors(rows):
     return {f: _FAMILY[i % len(_FAMILY)] for i, f in enumerate(fams)}
 
 
+def _purge():
+    """Drop remembered state of closed models (module-level dicts would keep them alive)."""
+    for d in (_snapshots, _provenance, _uniprot):
+        for s in [s for s in d if s.deleted]:
+            del d[s]
+
+
 def remember_look(structure):
     """Remember cartoon/atom colours and displays once, so restore_view() can bring them back. True if just saved."""
+    _purge()
     if structure in _snapshots:
         return False
     rs, at = structure.residues, structure.atoms
@@ -184,7 +195,7 @@ def apply_view(session, structure, rows, mode=0, motif_hits=()):
             colors[res] = (OVERLAY[0][0] if r["agrees"] else OVERLAY[1][0]) if res in motif_hits else OVERLAY[2][0]
     only = []
     if mode == 5:
-        only = [r for r in motif_hits if r not in widths]
+        only = [r for r in motif_hits if r not in widths and r.name.upper() in _ONE]   # Tyr: Kinome is Ser/Thr only
         for r in only:                      # motif-only: colour only, never a width (width = AlphaFold Kinome score only)
             colors[r] = OVERLAY[3][0]
     apply_sites(session, structure, widths, colors, etd_key=mode in (0, 4))
@@ -253,6 +264,7 @@ def annotate(residues, sites, motifs=None):
     motifs = motifs or {}
     rows = []
     for r in residues:
+        r.chopchop_kinome_etd = r.chopchop_kinome_tier = r.chopchop_kinome_top1 = None   # drop values of an earlier fetch
         s = sites.get(r.number)
         if s is None or _ONE.get(r.name.upper()) != s["aa"]:
             continue
@@ -283,6 +295,7 @@ def organism(uniprot):
 
 def remember_provenance(structure, uniprot):
     """One line saying which organism the protein, the AlphaFold Kinome and the motif predictor refer to."""
+    _purge()
     _uniprot[structure] = uniprot
     name, tax = organism(uniprot)
     if name is None:

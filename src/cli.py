@@ -85,8 +85,8 @@ def chopchop_kinome(session, structure, chain=None, uniprot=None, worm=True, res
                     plddt=70.0, sasa=5.0, json_file=None):
     """AlphaFold Kinome lookup (CC BY-NC 4.0 data, fetched at run time) for the catalogued Ser/Thr
     phosphosites of `structure`; sets residue attributes chopchop_kinome_etd / _tier / _top1. With `worm`
-    (default) the cartoon becomes a worm plot - radius and colour = ETD@10 (site trust) and spheres on the
-    catalogued sites; `view` picks the sphere layer (etd, agree, family, gaps, links, overlay = motif predictor with
+    (default) the cartoon becomes a worm plot - radius and colour = ETD@10 (site trust) and thicker tubes on the
+    catalogued sites (thickness = ETD only); `view` picks the colouring (etd, agree, family, gaps, links, overlay = motif predictor with
     `plddt`/`sasa` filters vs Kinome: green agree, yellow other kinases, purple Kinome only, blue motif only); `restore true` brings back the previous cartoon and colours (e.g. pLDDT)."""
     import os
     from . import kinome
@@ -104,6 +104,8 @@ def chopchop_kinome(session, structure, chain=None, uniprot=None, worm=True, res
     except Exception as e:
         return _fail(session, "chopchop kinome", f"AlphaFold DB request failed: {e}", json_file)
     session.logger.info("chopchop kinome: " + kinome.remember_provenance(structure, uniprot))
+    if not sites:
+        session.logger.warning(f"chopchop kinome: no catalogued sites for {uniprot} (protein not covered, or wrong ID).")
     chains = _chain_seq_residues(structure, chain)
     if chain and not chains:
         return _fail(session, "chopchop kinome", f"{structure} has no chain {chain}", json_file)
