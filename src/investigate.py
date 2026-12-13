@@ -48,7 +48,7 @@ from .utils import (
     PDOCKQ_THRESHOLDS, PDOCKQ_LOW, ILIS_THRESHOLD, ILIS_HIGH, threshold_badge, pae_value_colors,
     get_settings, CATEGORICAL_PALETTE,
 )
-from . import annotations
+from . import annotations, kinome
 
 # Same pLDDT confidence bands as ChimeraX's own AlphaFold palette / the PAE
 # Analysis tool's Plots tab (0-50 red, 50-70 orange, 70-90 yellow, 90-100 blue).
@@ -102,7 +102,10 @@ _KNOWN_ATTRS = {
     "chopchop_alphasync_surface": "AlphaSync Surface",
     "chopchop_alphasync_disorder": "AlphaSync Disorder",
     "chopchop_alphasync_secstruct": "AlphaSync Sec. Str.",
-    "chopchop_phospho_kinase": "Phospho kinase(s)",
+    "chopchop_phospho_kinase": "Motif kinase(s)",
+    "chopchop_kinome_etd": "AFK site trust (ETD@10)",
+    "chopchop_kinome_tier": "AFK trust tier",
+    "chopchop_kinome_top1": "AFK top kinase",
     "chopchop_signal_organelle": "Signal/targeting organelle",
     "chopchop_tm_helix": "TM helix",
     "chopchop_compare_deviation": "Structure Compare deviation (Å)",
@@ -199,9 +202,17 @@ _COLUMN_DESCRIPTIONS = {
     "AlphaSync Disorder": "AlphaSync disorder call for this residue ('*' disordered, '.' structured).",
     "AlphaSync Sec. Str.": "AlphaSync secondary structure assignment for this residue.",
     "Notes": "The user's own free-text note for this residue, written in Investigate.",
-    "Phospho kinase(s)": "Kinase consensus motif(s) matched at this Ser/Thr/Tyr residue "
+    "Motif kinase(s)": "Kinase consensus motif(s) matched at this Ser/Thr/Tyr residue "
                           "(Phospho Sites tool) - a heuristic motif match filtered by pLDDT/SASA, "
                           "not a calibrated prediction; see docs/acknowledgements.md for citations.",
+    "AFK site trust (ETD@10)": "AlphaFold Kinome (Basu et al., DeepMind preprint 2026): expected number of "
+                                "true kinases among the 10 top-ranked ones - a site-level trust score "
+                                "(higher = more reliable kinase prediction; human tiers: <1.25 very low, "
+                                "1.75 low-medium, 2.25 high, >=2.75 very high). Set by Phospho Sites / "
+                                "`chopchop kinome`; Ser/Thr only. Data: CC BY-NC 4.0.",
+    "AFK trust tier": "Trust tier (very low ... very high) of the AlphaFold Kinome site score ETD@10.",
+    "AFK top kinase": "Highest-ranked kinase of the AlphaFold Kinome prediction with its calibrated "
+                      "probability P(k,s). Singleton kinases can sit in a low trust tier even when correct.",
     "Signal/targeting organelle": "Subcellular targeting-signal motif(s) matched at this residue "
                                    "(Signal Peptide tool) - a heuristic motif match filtered by SASA, "
                                    "not a calibrated prediction; see docs/acknowledgements.md for citations.",
@@ -380,6 +391,9 @@ def _compute_health_check(merged_by_residue, model=None):
     if not residues:
         return rows
 
+    if model is not None:
+        rows.extend(kinome.health_rows(model))
+
     plddt_values = []
     for r in residues:
         atom = r.principal_atom
@@ -509,6 +523,11 @@ class Investigate(ToolInstance):
         model_row.addWidget(refresh_button)
         layout.addLayout(model_row)
 
+        self.provenance_label = QLabel("")
+        self.provenance_label.setStyleSheet("color: gray; font-size: 10px;")
+        self.provenance_label.setWordWrap(True)
+        layout.addWidget(self.provenance_label)
+
         file_row = QHBoxLayout()
         self.annotations_path_label = QLabel("")
         self.annotations_path_label.setStyleSheet("color: gray; font-size: 10px;")
@@ -550,6 +569,7 @@ class Investigate(ToolInstance):
             return
         store = annotations.get_store(self.session, model)
         self.annotations_path_label.setText(f"Annotations file: {store.path}")
+        self.provenance_label.setText(kinome.provenance_for(model))
 
     def _current_model(self):
         id_string = self.model_selector.currentData()

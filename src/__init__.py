@@ -37,7 +37,7 @@ class ChopChopMFAPI(BundleAPI):
     def start_tool(session, bi, ti):
         # Log version only once per ChimeraX session
         if not ChopChopMFAPI._version_logged:
-            session.logger.info("ChopChopMF-1.5.1")
+            session.logger.info("ChopChopMF-1.6")
             ChopChopMFAPI._version_logged = True
 
         # Start the corresponding tool based on the name in bundle_info.xml.
@@ -131,6 +131,9 @@ class ChopChopMFAPI(BundleAPI):
         command_name = ci.name
         if command_name == "chopchop phospho":
             register(command_name, cli.chopchop_phospho_desc, cli.chopchop_phospho, logger=logger)
+
+        elif command_name == "chopchop kinome":
+            register(command_name, cli.chopchop_kinome_desc, cli.chopchop_kinome, logger=logger)
 
         elif command_name == "chopchop signalpeptide":
             register(command_name, cli.chopchop_signalpeptide_desc, cli.chopchop_signalpeptide, logger=logger)

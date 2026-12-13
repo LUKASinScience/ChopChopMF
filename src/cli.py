@@ -81,6 +81,75 @@ chopchop_phospho_desc = CmdDesc(
 )
 
 
+def chopchop_kinome(session, structure, chain=None, uniprot=None, worm=True, restore=False, view="etd",
+                    plddt=70.0, sasa=5.0, json_file=None):
+    """AlphaFold Kinome lookup (CC BY-NC 4.0 data, fetched at run time) for the catalogued Ser/Thr
+    phosphosites of `structure`; sets residue attributes chopchop_kinome_etd / _tier / _top1. With `worm`
+    (default) the cartoon becomes a worm plot - radius and colour = ETD@10 (site trust) and spheres on the
+    catalogued sites; `view` picks the sphere layer (etd, agree, family, gaps, links, overlay = motif predictor with
+    `plddt`/`sasa` filters vs Kinome: green agree, yellow other kinases, purple Kinome only, blue motif only); `restore true` brings back the previous cartoon and colours (e.g. pLDDT)."""
+    import os
+    from . import kinome
+    if restore:
+        session.logger.info("chopchop kinome: previous cartoon/colours restored" if kinome.restore_view(session, structure)
+                            else "chopchop kinome: nothing to restore (no worm plot drawn for this model)")
+        return
+    if uniprot and not kinome._ACCESSION.fullmatch(uniprot):
+        return _fail(session, "chopchop kinome", f"`{uniprot}` is not a UniProt accession", json_file)
+    uniprot = uniprot or kinome.uniprot_from_text(structure.name, os.path.basename(getattr(structure, "filename", "") or ""))
+    if not uniprot:
+        return _fail(session, "chopchop kinome", "no UniProt accession in the model name/file - pass `uniprot <ID>`", json_file)
+    try:
+        sites = kinome.fetch_sites(uniprot)
+    except Exception as e:
+        return _fail(session, "chopchop kinome", f"AlphaFold DB request failed: {e}", json_file)
+    session.logger.info("chopchop kinome: " + kinome.remember_provenance(structure, uniprot))
+    chains = _chain_seq_residues(structure, chain)
+    if chain and not chains:
+        return _fail(session, "chopchop kinome", f"{structure} has no chain {chain}", json_file)
+    if len(chains) > 1 and len({seq for _id, seq, _res in chains}) > 1:
+        return _fail(session, "chopchop kinome", "this model has chains with different sequences, but one UniProt entry "
+                     "describes one protein - pass `chain <id>`", json_file)
+    kinome.register_attrs(session)
+    from chimerax.core.commands import run
+    try:
+        run(session, f"measure sasa {structure.atomspec}", log=False)
+    except Exception:
+        pass                                           # SASA stays 0
+    rows, annotated, view_rows, motif_hits = [], [], [], []
+    for chain_id, seq, residues in chains:
+        motifs = {}
+        for hit in cellbio.scan_phospho_sites(seq, residues, 101.0, -1.0):   # thresholds off: motif match only
+            motifs[hit["residue"]] = [k for k, _c, _a in hit["kinases"]]
+        motif_hits += [h["residue"] for h in cellbio.scan_phospho_sites(seq, residues, plddt, sasa)]
+        for row in kinome.annotate(residues, sites, motifs):
+            r, s = row["residue"], row["site"]
+            annotated.append(r)
+            view_rows.append({**row, "plddt": cellbio._residue_plddt(r), "sasa": cellbio._residue_sasa(r)})
+            agree = {None: "no motif hit", True: "motif family in AFK top 10", False: "motif family NOT in AFK top 10"}[row["agrees"]]
+            session.logger.info(f"chain {chain_id} {r.name}{r.number}: ETD {s['etd']:.2f} ({s['tier']}), top: "
+                                f"{', '.join(f'{n} {p:.2f}' for n, _f, p in s['kinases'][:5])}; {agree}")
+            rows.append({"chain": chain_id, "residue": f"{r.name}{r.number}", "etd": s["etd"], "tier": s["tier"],
+                         "kinases": [{"name": n, "family": f, "p": p} for n, f, p in s["kinases"]],
+                         "motifs": row["motifs"], "motif_agrees": row["agrees"]})
+    if sites and len(rows) < 0.8 * len(sites) * len(chains):
+        session.logger.warning(f"chopchop kinome: only {len(rows)} of {len(sites) * len(chains)} catalogued site(s) match a Ser/Thr "
+                               "at the same residue number - is this really that protein, with UniProt numbering?")
+    if worm and annotated:
+        kinome.apply_view(session, structure, view_rows, kinome.VIEW_KEYS.index(view), set(motif_hits))
+    session.logger.info(f"chopchop kinome ({uniprot}): {len(rows)} catalogued site(s) matched. {kinome.KINOME_LICENSE}")
+    _write_json(session, "chopchop kinome", {"uniprot": uniprot, "sites": rows, "license": kinome.KINOME_LICENSE}, json_file)
+
+
+chopchop_kinome_desc = CmdDesc(
+    required=[("structure", AtomicStructureArg)],
+    keyword=[("chain", StringArg), ("uniprot", StringArg), ("worm", BoolArg), ("restore", BoolArg),
+             ("view", EnumOf(["etd", "agree", "family", "gaps", "links", "overlay"])),
+             ("plddt", FloatArg), ("sasa", FloatArg), ("json_file", SaveFileNameArg)],
+    synopsis="Look up AlphaFold Kinome kinase predictions for the phosphosites of a model (ChopChopMF Cell Biology)",
+)
+
+
 def chopchop_signalpeptide(session, structure, chain=None, sasa=5.0, json_file=None):
     from chimerax.core.commands import run
     run(session, f"measure sasa {structure.atomspec}", log=False)   # the GUI tool does this too; without it atom.area is unset and SASA reads 0

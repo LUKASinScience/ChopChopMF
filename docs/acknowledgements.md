@@ -48,6 +48,8 @@ it exactly.
 - **AKT** `R.R..[ST]` — Alessi, D. R. *et al.* *FEBS Lett* **399**, 333–338 (1996).
 - **AMPK** `[MFLIV]R..[ST]...[MFLIV]` *(approximate)* — Gwinn, D. M. *et al.* *Mol Cell* **30**, 214–226 (2008).
 
+**AlphaFold Kinome add-on** (kinase predictions per phosphosite, fetched at run time from the AlphaFold Database API): Basu, S. *et al.* *Structure-based prediction of kinase signalling across evolution* (Google DeepMind / Francis Crick Institute preprint, 2026). Data licence CC BY-NC 4.0 (non-commercial use only); not redistributed by ChopChopMF (the repository contains only invented test data in the same format).
+
 **Signal Peptide** (subcellular targeting-signal motifs):
 
 - **NLS, monopartite** `[RK]{4,6}` *(approximate)* — Dingwall, C. & Laskey, R. A. *Trends Biochem Sci* **16**, 478–481 (1991).

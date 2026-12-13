@@ -1,0 +1,121 @@
+{
+ "license": "SYNTHETIC TEST DATA - invented numbers in the shape of the AlphaFold DB kinase-annotations reply; not AlphaFold Kinome data",
+ "results": [
+  {
+   "unp_residue_number": 100,
+   "unp_residue_name": "T",
+   "site_prediction_confidence": 3.0,
+   "confidence_classification": "very high",
+   "kinases": [
+    {
+     "kinase_name": "AKT1",
+     "kinase_family": "Akt",
+     "score": 0.5
+    },
+    {
+     "kinase_name": "AKT2",
+     "kinase_family": "Akt",
+     "score": 0.46
+    },
+    {
+     "kinase_name": "SGK1",
+     "kinase_family": "SGK",
+     "score": 0.42
+    },
+    {
+     "kinase_name": "CDK1",
+     "kinase_family": "CDK",
+     "score": 0.38
+    },
+    {
+     "kinase_name": "PLK1",
+     "kinase_family": "PLK",
+     "score": 0.34
+    },
+    {
+     "kinase_name": "GSK3B",
+     "kinase_family": "GSK",
+     "score": 0.3
+    },
+    {
+     "kinase_name": "MAPK1",
+     "kinase_family": "MAPK",
+     "score": 0.26
+    },
+    {
+     "kinase_name": "PRKACA",
+     "kinase_family": "PKA",
+     "score": 0.22
+    },
+    {
+     "kinase_name": "CSNK2A1",
+     "kinase_family": "CK2",
+     "score": 0.18
+    },
+    {
+     "kinase_name": "CHEK1",
+     "kinase_family": "CAMK",
+     "score": 0.14
+    }
+   ]
+  },
+  {
+   "unp_residue_number": 200,
+   "unp_residue_name": "S",
+   "site_prediction_confidence": 1.0,
+   "confidence_classification": "very low",
+   "kinases": [
+    {
+     "kinase_name": "CDK1",
+     "kinase_family": "CDK",
+     "score": 0.5
+    },
+    {
+     "kinase_name": "PLK1",
+     "kinase_family": "PLK",
+     "score": 0.46
+    },
+    {
+     "kinase_name": "GSK3B",
+     "kinase_family": "GSK",
+     "score": 0.42
+    },
+    {
+     "kinase_name": "MAPK1",
+     "kinase_family": "MAPK",
+     "score": 0.38
+    },
+    {
+     "kinase_name": "PRKACA",
+     "kinase_family": "PKA",
+     "score": 0.34
+    },
+    {
+     "kinase_name": "CSNK2A1",
+     "kinase_family": "CK2",
+     "score": 0.3
+    },
+    {
+     "kinase_name": "CHEK1",
+     "kinase_family": "CAMK",
+     "score": 0.26
+    },
+    {
+     "kinase_name": "AKT1",
+     "kinase_family": "Akt",
+     "score": 0.22
+    },
+    {
+     "kinase_name": "AKT2",
+     "kinase_family": "Akt",
+     "score": 0.18
+    },
+    {
+     "kinase_name": "SGK1",
+     "kinase_family": "SGK",
+     "score": 0.14
+    }
+   ]
+  }
+ ]
+}

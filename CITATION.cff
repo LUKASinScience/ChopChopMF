@@ -14,7 +14,7 @@ authors:
 repository-code: "https://github.com/LUKASinScience/ChopChopMF"
 url: "https://lukasinscience.github.io/ChopChopMF/"
 license: AGPL-3.0-only
-version: "1.5.1"
+version: "1.6"
 date-released: "2026-10-17"
 keywords:
   - ChimeraX

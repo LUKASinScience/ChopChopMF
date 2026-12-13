@@ -1,0 +1,318 @@
+# vim: set expandtab shiftwidth=4 softtabstop=4:
+
+"""
+AlphaFold Kinome (AFK) lookups - pure Python, no Qt, no ChimeraX imports.
+
+AFK predicts which Ser/Thr kinases phosphorylate a given phosphosite
+(Basu et al., "Structure-based prediction of kinase signalling across
+evolution", Google DeepMind / Francis Crick Institute preprint, 2026). It
+returns scores, not a 3D complex. Predictions come from the AlphaFold DB API
+at run time and are NOT bundled: the Kinome data are CC BY-NC 4.0
+(non-commercial), see KINOME_LICENSE.
+
+Per site the API gives the site trust score ETD@10 (sum of calibrated
+P(k,s) over the 10 top kinases), its tier (very low ... very high) and the
+ranked kinases. Tyrosine kinases are not covered by AFK.
+"""
+
+import re
+
+API = "https://alphafold.ebi.ac.uk/api/kinase-annotations/"
+KINOME_LICENSE = ("AlphaFold Kinome data: CC BY-NC 4.0 (non-commercial use only). "
+                  "Cite Basu et al., Structure-based prediction of kinase signalling across evolution (DeepMind preprint, 2026).")
+
+# UniProt accession (https://www.uniprot.org/help/accession_numbers)
+_ACCESSION = re.compile(r"(?<![A-Z0-9])([OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9](?:[A-Z][A-Z0-9]{2}[0-9]){1,2})(?![A-Z0-9])")
+
+# Motif name (cellbio.PHOSPHO_MOTIFS) -> AFK kinase_family values. Families are
+# coarse (a family match is not "same kinase"); AKT-type motifs are shared by Akt/SGK.
+MOTIF_FAMILIES = {
+    "ATM/ATR": {"PIKK"}, "PKA": {"PKA"}, "PKC": {"PKC"}, "CDK": {"CDK"}, "CK2": {"CK2"},
+    "GSK3": {"GSK"}, "MAPK": {"MAPK"}, "AKT": {"Akt", "SGK"}, "AMPK": {"CAMKL"},
+}
+
+_cache = {}
+
+
+def uniprot_from_text(*texts):
+    """First UniProt accession found in the given strings (model name, file name), or None."""
+    for text in texts:
+        m = _ACCESSION.search(text or "")
+        if m:
+            return m.group(1)
+    return None
+
+
+def fetch_sites(uniprot, top=10):
+    """{residue_number: {"aa", "etd", "tier", "kinases": [(name, family, P), ...]}} for every
+    catalogued Ser/Thr phosphosite of `uniprot` (empty dict if AFK has none). Cached per session.
+    Raises requests exceptions on network errors."""
+    if uniprot not in _cache:
+        import requests
+        r = requests.get(API + uniprot, timeout=60)
+        if r.status_code == 404:
+            _cache[uniprot] = {}
+        else:
+            r.raise_for_status()
+            _cache[uniprot] = parse_sites(r.json(), top)
+    return _cache[uniprot]
+
+
+def parse_sites(payload, top=10):
+    sites = {}
+    for s in payload.get("results", []):
+        sites[s["unp_residue_number"]] = {
+            "aa": s["unp_residue_name"], "etd": s["site_prediction_confidence"],
+            "tier": s["confidence_classification"],
+            "kinases": [(k["kinase_name"], k["kinase_family"], k["score"]) for k in s["kinases"][:top]],
+        }
+    return sites
+
+
+def motif_agrees(motif_names, site):
+    """True if any motif-heuristic kinase family matches a family among the site's top-10 AFK kinases."""
+    families = {fam for _n, fam, _p in site["kinases"]}
+    return any(MOTIF_FAMILIES.get(m, set()) & families for m in motif_names)
+
+
+def top1_text(site):
+    name, _fam, p = site["kinases"][0]
+    return f"{name} (P={p:.2f})"
+
+
+_ONE = {"SER": "S", "THR": "T"}
+
+# Human tier cutoffs of ETD@10 (paper, Table 2) and the colour scale used for the worm plot
+# (ChimeraX palette lightyellow:orange:crimson over 0.5..3.5).
+TIERS = [("Very Low", "< 1.25", 0.9), ("Low", "1.25 - 1.75", 1.5), ("Medium", "1.75 - 2.25", 2.0),
+         ("High", "2.25 - 2.75", 2.5), ("Very High", ">= 2.75", 3.1)]
+_STOPS = [(0.5, (255, 255, 224)), (2.0, (255, 165, 0)), (3.5, (220, 20, 60))]
+
+
+def etd_color(v):
+    """Hex colour the worm plot gives an ETD@10 value (for the legend in the GUI)."""
+    v = min(max(v, _STOPS[0][0]), _STOPS[-1][0])
+    for (a, ca), (b, cb) in zip(_STOPS, _STOPS[1:]):
+        if v <= b:
+            f = (v - a) / (b - a)
+            return "#%02x%02x%02x" % tuple(round(x + f * (y - x)) for x, y in zip(ca, cb))
+
+
+_snapshots = {}
+
+
+VIEWS = ["Worm: site trust (ETD)", "Worm + motif agreement", "Worm + kinase family", "Gaps: trusted but buried/ordered",
+         "Worm + links: nearby sites, same family",
+         "Overlay: motif predictor vs AlphaFold Kinome"]
+VIEW_KEYS = ["etd", "agree", "family", "gaps", "links", "overlay"]
+# overlay classes: colour, legend text
+OVERLAY_NOTE = "Tube thickness = AlphaFold Kinome score (ETD@10) only; the motif predictor never changes thickness."
+OVERLAY = [("#1baf7a", "both: kinase family agrees"), ("#eda100", "both: other kinases"),
+           ("#8e44cc", "Kinome only"), ("#2a78d6", "motif only")]
+_AGREE = {True: "#1baf7a", False: "#d03b3b", None: "#9a9a9a"}          # motif family in top 10 / not / no motif hit
+_FAMILY = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#4a3aa7", "#0f9b8e", "#c0399f", "#9a8b1f", "#8a5a2b"]
+
+
+def family_colors(rows):
+    """Top-kinase family -> colour, fixed by sorted family name so legend and model agree."""
+    fams = sorted({r["site"]["kinases"][0][1] for r in rows if r["site"]["kinases"]})
+    return {f: _FAMILY[i % len(_FAMILY)] for i, f in enumerate(fams)}
+
+
+def remember_look(structure):
+    """Remember cartoon/atom colours and displays once, so restore_view() can bring them back. True if just saved."""
+    if structure in _snapshots:
+        return False
+    rs, at = structure.residues, structure.atoms
+    _snapshots[structure] = {"rc": rs.ribbon_colors.copy(), "rd": rs.ribbon_displays.copy(), "ac": at.colors.copy(),
+                             "ad": at.displays.copy(), "dm": at.draw_modes.copy(), "ar": at.radii.copy()}
+    return True
+
+
+WIDTH_ATTR = "chopchop_view_width"          # per-residue worm width value 0..4 (4 = thickest), set by apply_sites()
+
+
+def apply_sites(session, structure, widths, colors, etd_key=False):
+    """Worm plot on the cartoon: backbone stays fairly thick, the given residues get a thicker, coloured tube
+    (`widths` {residue: 0..4} - only ever the AlphaFold Kinome score, `colors` {residue: '#rrggbb'}; residues in `colors` but not in `widths` keep the backbone width). The previous look is remembered once for restore_view()."""
+    from chimerax.atomic import Residue
+    from chimerax.core.commands import run
+    if not remember_look(structure):        # switching view: drop the previous layer first
+        run(session, f"hide {structure.atomspec} atoms", log=False)
+        _drop_links(structure)
+    Residue.register_attr(session, WIDTH_ATTR, "ChopChopMF", attr_type=float)
+    for r in structure.residues:
+        if getattr(r, WIDTH_ATTR, None) is not None:
+            setattr(r, WIDTH_ATTR, None)
+    for r, w in widths.items():
+        setattr(r, WIDTH_ATTR, float(w))
+    spec = structure.atomspec
+    run(session, "select clear", log=False)          # selection outlines would hide the colours
+    run(session, f"cartoon {spec}", log=False)
+    run(session, f"cartoon byattribute {WIDTH_ATTR} {spec} 0:0.9 4:3.0 noValueRadius 0.5", log=False)
+    run(session, f"color {spec} lightgray target c", log=False)
+    try:
+        run(session, "key delete", log=False)
+    except Exception:
+        pass                                # no key shown
+    if etd_key:
+        run(session, f"color byattribute r:chopchop_kinome_etd {spec} target c palette lightyellow:orange:crimson "
+                     f"range 0.5,3.5 noValueColor lightgray key true", log=False)
+    else:
+        for r, c in colors.items():
+            run(session, f"color {spec}/{r.chain_id}:{r.number} {c} target c", log=False)
+
+
+def apply_view(session, structure, rows, mode=0, motif_hits=()):
+    """Kinome views (see VIEWS): tube width = ETD@10 (thicker = more reliable), colour depends on the mode.
+    `rows` = annotate() rows with plddt/sasa; `motif_hits` = residues the (pLDDT/SASA-filtered) motif predictor flagged."""
+    fam = family_colors(rows)
+    widths, colors = {}, {}
+    for r in rows:
+        s, res = r["site"], r["residue"]
+        widths[res] = s["etd"]
+        if mode in (0, 4):
+            colors[res] = etd_color(s["etd"])
+        elif mode == 1:
+            colors[res] = _AGREE[r["agrees"]]
+        elif mode == 2:
+            colors[res] = fam.get(s["kinases"][0][1] if s["kinases"] else "", "#9a9a9a")
+        elif mode == 3:                     # gap: trusted AND ordered AND buried = what motif/exposure filters miss
+            gap = s["etd"] >= 2.25 and (r["plddt"] or 0) >= 70 and (r["sasa"] or 0) < 25
+            colors[res], widths[res] = ("#ff7f00", 4.0) if gap else ("#707070", 0.0)
+        else:
+            colors[res] = (OVERLAY[0][0] if r["agrees"] else OVERLAY[1][0]) if res in motif_hits else OVERLAY[2][0]
+    only = []
+    if mode == 5:
+        only = [r for r in motif_hits if r not in widths]
+        for r in only:                      # motif-only: colour only, never a width (width = AlphaFold Kinome score only)
+            colors[r] = OVERLAY[3][0]
+    apply_sites(session, structure, widths, colors, etd_key=mode in (0, 4))
+    if mode == 5:
+        n = [sum(1 for r in rows if r["residue"] in motif_hits and bool(r["agrees"]) == a) for a in (True, False)]
+        session.logger.info(f"Overlay - agree {n[0]} (green), motif+Kinome but different kinases {n[1]} (yellow), "
+                            f"Kinome only {len(rows) - n[0] - n[1]} (purple), motif only {len(only)} (blue). "
+                            "Tube width = AlphaFold Kinome ETD@10 only; motif-only sites (blue) keep the normal backbone width.")
+    if mode == 4:
+        _links(session, structure, rows, fam)
+    return fam if mode in (2, 4) else None
+
+
+def _drop_links(structure):
+    for g in [g for g in structure.pbg_map.values() if g.name == "chopchop kinome links"]:
+        g.delete()
+
+
+def _links(session, structure, rows, fam, max_dist=15.0):
+    """Pseudobonds between catalogued sites of the same top-kinase family whose C-alpha atoms are <= max_dist A apart."""
+    import numpy as np
+    pbg = structure.pseudobond_group("chopchop kinome links")
+    items = [(r["residue"], r["site"]["kinases"][0][1]) for r in rows if r["site"]["kinases"]]
+    for i, (ra, fa) in enumerate(items):
+        for rb, fb in items[i + 1:]:
+            ca, cb = ra.find_atom("CA"), rb.find_atom("CA")
+            if fa == fb and ca is not None and cb is not None and np.linalg.norm(ca.coord - cb.coord) <= max_dist:
+                ca.display = cb.display = True                      # pseudobonds are only drawn between shown atoms
+                b = pbg.new_pseudobond(ca, cb)
+                b.color = tuple(int(fam[fa][k:k + 2], 16) for k in (1, 3, 5)) + (255,)
+                b.radius = 0.35
+
+
+def restore_view(session, structure):
+    """Undo apply_view(): previous cartoon radii, colours and atom display. False if nothing to restore."""
+    from chimerax.core.commands import run
+    snap = _snapshots.pop(structure, None)
+    if snap is None:
+        return False
+    _drop_links(structure)
+    rs, at = structure.residues, structure.atoms
+    run(session, f"cartoon byattribute off {structure.atomspec}", log=False)
+    try:
+        run(session, "key delete", log=False)
+    except Exception:
+        pass
+    if len(at) == len(snap["ac"]) and len(rs) == len(snap["rc"]):   # structure edited since -> do not guess
+        rs.ribbon_colors, rs.ribbon_displays = snap["rc"], snap["rd"]
+        at.colors, at.displays, at.draw_modes, at.radii = snap["ac"], snap["ad"], snap["dm"], snap["ar"]
+    return True
+
+
+def register_attrs(session):
+    from chimerax.atomic import Residue
+    Residue.register_attr(session, "chopchop_kinome_tier", "AlphaFold Kinome", attr_type=str)
+    Residue.register_attr(session, "chopchop_kinome_top1", "AlphaFold Kinome", attr_type=str)
+    Residue.register_attr(session, "chopchop_kinome_etd", "AlphaFold Kinome", attr_type=float)
+
+
+def annotate(residues, sites, motifs=None):
+    """Set chopchop_kinome_etd/_tier/_top1 on every residue that is a catalogued AFK site (number and
+    S/T type must match; shortcut: residue number is assumed to equal the UniProt number, which holds
+    for AFDB models but not for most PDB entries) and return one row per annotated residue:
+    {"residue", "site", "motifs", "agrees"}. `motifs` = {residue: [motif names]}; agrees is None
+    when the residue has no motif hit."""
+    motifs = motifs or {}
+    rows = []
+    for r in residues:
+        s = sites.get(r.number)
+        if s is None or _ONE.get(r.name.upper()) != s["aa"]:
+            continue
+        r.chopchop_kinome_etd = float(s["etd"])
+        r.chopchop_kinome_tier = s["tier"]
+        r.chopchop_kinome_top1 = top1_text(s)
+        m = motifs.get(r, [])
+        rows.append({"residue": r, "site": s, "motifs": m, "agrees": motif_agrees(m, s) if m else None})
+    return rows
+
+
+AFK_SPECIES = {9606: "human", 10090: "mouse", 7227: "fly", 6239: "worm", 559292: "S. cerevisiae", 284812: "S. pombe"}
+_org_cache, _provenance, _uniprot = {}, {}, {}
+
+
+def organism(uniprot):
+    """(scientific name, taxon id) of a UniProt entry via rest.uniprot.org, cached; (None, None) if unavailable."""
+    if uniprot not in _org_cache:
+        try:
+            import requests
+            org = requests.get(f"https://rest.uniprot.org/uniprotkb/{uniprot}", params={"fields": "organism_name,organism_id", "format": "json"},
+                               timeout=6).json()["organism"]
+            _org_cache[uniprot] = (org["scientificName"], org["taxonId"])
+        except Exception:
+            return (None, None)             # not cached: a later call may succeed
+    return _org_cache[uniprot]
+
+
+def remember_provenance(structure, uniprot):
+    """One line saying which organism the protein, the AlphaFold Kinome and the motif predictor refer to."""
+    _uniprot[structure] = uniprot
+    name, tax = organism(uniprot)
+    if name is None:
+        kin = "organism of the protein not determined (UniProt lookup failed)"
+    elif tax in AFK_SPECIES:
+        kin = f"{name}: covered by AlphaFold Kinome ({AFK_SPECIES[tax]} data)"
+    else:
+        kin = f"{name}: NOT among the 6 AlphaFold Kinome species ({', '.join(AFK_SPECIES.values())}) - Kinome results unreliable or empty"
+    _provenance[structure] = (f"Protein {uniprot} - {kin}. Motif predictor: literature consensus motifs, not species-specific "
+                              "(mostly characterised in mammals) - motif and Kinome kinases can differ across organisms.")
+    return _provenance[structure]
+
+
+def health_rows(structure):
+    """Health Check rows (label, text, bg, fg): UniProt ID, organism, Kinome coverage. UniProt ID = the one used for a
+    Kinome fetch, else read from the model name/file; the organism is only shown once a Kinome fetch has looked it up
+    (no network access here: opening the chart must not fetch anything). No UniProt ID known -> no rows."""
+    import os
+    uniprot = _uniprot.get(structure) or uniprot_from_text(structure.name, os.path.basename(getattr(structure, "filename", "") or ""))
+    if not uniprot:
+        return []
+    name, tax = _org_cache.get(uniprot, (None, None))
+    rows = [("UniProt ID", uniprot, None, None),
+            ("Organism", f"{name} (taxon {tax})" if name else "not looked up yet (Phospho Sites > AlphaFold Kinome > Fetch)", None, None)]
+    if name:
+        ok = tax in AFK_SPECIES
+        rows.append(("AlphaFold Kinome", f"covered ({AFK_SPECIES[tax]} data)" if ok else "organism not covered (6 species only)",
+                     "#0ca30c" if ok else "#fab219", "#FFFFFF" if ok else "#0b0b0b"))
+    return rows
+
+
+def provenance_for(structure):
+    return _provenance.get(structure, "Organism not determined yet - run the AlphaFold Kinome fetch in Phospho Sites.")

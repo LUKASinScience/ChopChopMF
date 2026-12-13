@@ -5,7 +5,7 @@ When uploaded to the ChimeraX toolshed, the bundle
 will be displayed without the ChimeraX- prefix.
 -->
 
-<BundleInfo name="ChimeraX-ChopChopMF" version="1.5.1" package="chimerax.chopchop_mf" minSessionVersion="1" maxSessionVersion="1" customInit="true">
+<BundleInfo name="ChimeraX-ChopChopMF" version="1.6" package="chimerax.chopchop_mf" minSessionVersion="1" maxSessionVersion="1" customInit="true">
   
   <!-- Author and Contact Information -->
   <Author>Lukas W. Bauer, Ricarda Erhart ISTA Bioinformatics, Florian K. M. Schur</Author>
@@ -139,7 +139,7 @@ will be displayed without the ChimeraX- prefix.
 
   <!-- Installation Logging -->
   <Install>
-    <Command>logger info "ChopChopMF-1.5.1"</Command>
+    <Command>logger info "ChopChopMF-1.6"</Command>
   </Install>
 
   <!-- ChimeraX-specific classifiers -->
@@ -148,6 +148,7 @@ will be displayed without the ChimeraX- prefix.
     <PythonClassifier>License :: OSI Approved :: GNU Affero General Public License v3</PythonClassifier>
     <ChimeraXClassifier>ChimeraX :: Tool :: ChopChopMF :: General :: Multi-functional protein structure analysis toolbar</ChimeraXClassifier>
     <ChimeraXClassifier>ChimeraX :: Command :: chopchop phospho :: General :: Scan for kinase phosphorylation-site motifs (ChopChopMF Cell Biology)</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: chopchop kinome :: General :: Look up AlphaFold Kinome kinase predictions for the phosphosites of a model (ChopChopMF Cell Biology)</ChimeraXClassifier>
     <ChimeraXClassifier>ChimeraX :: Command :: chopchop signalpeptide :: General :: Scan for subcellular targeting-signal motifs (ChopChopMF Cell Biology)</ChimeraXClassifier>
     <ChimeraXClassifier>ChimeraX :: Command :: chopchop tmhelix :: General :: Scan for transmembrane helices (ChopChopMF Cell Biology)</ChimeraXClassifier>
     <ChimeraXClassifier>ChimeraX :: Command :: chopchop healthcheck :: General :: Print the Investigate Health Check summary for a model</ChimeraXClassifier>
