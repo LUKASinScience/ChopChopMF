@@ -27,7 +27,7 @@ import re
 import requests
 import shutil
 
-from .utils import make_scrollable, make_guide_button, busy_cursor, show_error, get_settings
+from .utils import make_scrollable, make_guide_button, busy_cursor, show_error, get_settings, align_pair, residue_columns, color_residues
 
 REQUEST_TIMEOUT = 20  # seconds
 ALLOWED_SEQUENCE_CHARS = re.compile(r'^[A-Za-z0-9]*$')
@@ -190,32 +190,6 @@ class ChopChopMFalignment(ToolInstance):
         }
         return residue1.upper() in property_similarities.get(residue2.upper(), [])
 
-    def add_chain_id(self, file_location, file_name, chain_id, model_id):
-        try:
-            # Construct the file path
-            file_path = file_location + file_name
-            # Load the file contents
-            with open(file_path) as file:
-                lines = file.readlines()
-            # Add "/" and chain ID before ":" in the first column starting from line 10
-            modified_lines = []
-            for i, line in enumerate(lines):
-                if i >= 9 and line.startswith("\t:"):
-                    modified_lines.append(f"\t#{model_id}/{chain_id}{line[1:]}")
-                else:
-                    modified_lines.append(line)
-            # Construct the new file path
-            new_file_path = file_location + "/Chain{}_{}".format(chain_id, file_name[1:])
-            # Save the modified contents to the new file
-            with open(new_file_path, "w") as file:
-                file.writelines(modified_lines)
-            self.session.logger.info(f"Chain ID added successfully! Modified file saved as: {new_file_path}")
-        except FileNotFoundError:
-            self.session.logger.warning("File not found. Please enter a valid file location and name.")
-        except Exception as e:
-            self.session.logger.warning(f"An error occurred: {e}")
-    
-    
     def align(self):
         with busy_cursor(self.align_button):
             self._do_align()
@@ -236,35 +210,14 @@ class ChopChopMFalignment(ToolInstance):
             return
         model, chain = selection
 
-        # --- NEW: Detect actual starting residue number ---
-        start_resnum = 1
-        model_obj = None
-        for m in self.session.models:
-            if hasattr(m, "chains") and m.id_string == model:
-                model_obj = m
-                break
-        if model_obj:
-            for ch in model_obj.chains:
-                if ch.chain_id == chain:
-                    start_resnum = ch.residues[0].number
-                    break
-        self.session.logger.info(f"Detected chain {chain} in model #{model} starting at residue {start_resnum}")
-
-        # --- Get FASTA sequence of chosen chain ---
-        run(self.session, f"sequence chain #{model}/{chain}")
-        run(self.session, f'save "{output_dir}/chopchop_sequence1.fasta" format fasta alignment {model}/{chain}')
-
-        with open(f"{output_dir}/chopchop_sequence1.fasta", "r", encoding="utf-8-sig") as file:
-            lines = file.readlines()
-
-        header = True
-        sequence1 = ""
-        for line in lines:
-            if header:
-                header = False
-                continue
-            sequence1 += line.strip()
-        sequence1 = sequence1.replace(" ", "").replace("\n", "")
+        chain_obj = next((c for m in self.session.models.list() if m.id_string == model
+                          for c in getattr(m, "chains", []) if c.chain_id == chain), None)
+        if chain_obj is None:
+            message = "The selected chain is no longer open. Refresh the model list."
+            self.session.logger.warning(message)
+            show_error(self.tool_window.ui_area, "ChopChopMF", message)
+            return
+        sequence1 = chain_obj.characters
 
         # --- Format FASTA sequence from input text box ---
         sequence2 = str(self.text1.text()).strip().replace(" ", "").replace("\n", "")
@@ -310,34 +263,11 @@ class ChopChopMFalignment(ToolInstance):
         # --- Perform sequence alignment ---
         protein_name1 = "proteinA"
         protein_name2 = "proteinB"
-        run(self.session, f"sequence align {sequence1},{sequence2} program muscle")
-
-        # --- Save last alignment in FASTA format ---
-        alignment_Id = 1
-        while True:
-            try:
-                run(self.session, f'save "{output_dir}/chopchop_alignment.fasta" format fasta alignment {alignment_Id}')
-                alignment_Id += 1
-            except Exception:
-                break
-
-        # --- Parse alignment results ---
-        alignment = []
-        with open(f"{output_dir}/chopchop_alignment.fasta") as alignment_file:
-            lines = alignment_file.readlines()
-
-            start_index = 1
-            end_index = lines.index("\n")
-            sequence1_alignment = "".join(lines[start_index:end_index]).strip().replace("\n", "")
-
-            start_index = lines.index("\n") + 2
-            sequence2_alignment = "".join(lines[start_index:]).strip().replace("\n", "")
-
-            self.session.logger.info(f"Sequence 1 Alignment: {sequence1_alignment}")
-            self.session.logger.info(f"Sequence 2 Alignment: {sequence2_alignment}")
-
-            for residue1, residue2 in zip(sequence1_alignment, sequence2_alignment):
-                alignment.append([residue1, residue2])
+        aligned, sequence1_alignment, sequence2_alignment = align_pair(self.session, sequence1, sequence2)
+        run(self.session, f'save "{output_dir}/chopchop_alignment.fasta" format fasta alignment {aligned.ident}')
+        self.session.logger.info(f"Sequence 1 Alignment: {sequence1_alignment}")
+        self.session.logger.info(f"Sequence 2 Alignment: {sequence2_alignment}")
+        alignment = [[r1, r2] for r1, r2 in zip(sequence1_alignment, sequence2_alignment)]
 
         # --- Define scoring ---
         conserved_score = 1
@@ -404,69 +334,38 @@ class ChopChopMFalignment(ToolInstance):
                 csv_writer.writerow([protein_names_column1[i], alignment_scores_column3[i]])
             output_file_column1.write("# Scoring: 1 = Conserved, 2 = Semi-Conserved, 3 = Not Conserved, 4 = Gap\n")
 
-        # --- Load the CSV and clean it ---
-        data = []
-        with open(output_file_path_column1, "r") as file:
-            reader = csv.reader(file, delimiter="\t")
-            for row in reader:
-                if not row[0].startswith('-'):
-                    data.append(row)
-
-        # --- Build defattr header ---
-        header = (
-            "#  \n"
-            "#  Use this file to assign the attribute in Chimera with the Define Attribute tool.\n"
-            "#  open .defattr then use the command:\n"
-            "#  color byattribute MUSCLEalignment palette 1,teal:2,palegoldenrod:3,lightsalmon:4,dimgrey\n"
-            "#  \n"
-            "#  Scoring: 1 = Conserved, 2 = Semi-Conserved, 3 = Not Conserved, 4 = Gap\n"
-            "#  \n"
-            "attribute: MUSCLEalignment\n"
-            "match mode: 1-to-1\n"
-            "recipient: residues\n"
-        )
-
-        # --- Number residues correctly using detected start_resnum ---
-        for i in range(1, len(data) - 1):
-            residue = data[i][0]
-            residue_parts = residue.split(":")
-            residue_parts[0] = residue_parts[0].lstrip("ARNDCEQGHILKMFPSTWYV")
-            residue_number = start_resnum + (i - 1)
-            data[i][0] = f"\t{residue_parts[0]}:{residue_number}"
-
-        output_filename = f"{os.path.splitext('/column1_proteins.csv')[0]}_MUSCLEalignment4ChimeraX.defattr"
-        output_filepath = f"{output_dir}{output_filename}"
-
-        with open(output_filepath, "w", newline="") as file:
-            file.write(header)
-            for row in data[1:-1]:
-                file.write("\t".join(row).strip('"') + "\n")
-
-        self.session.logger.info(f"The updated data has been saved as {output_filename}")
-
-        # --- Color the model in ChimeraX ---
-        self.add_chain_id(output_dir, output_filename, chain, model)
-        run(self.session, f'open "{output_dir}/Chain{chain}_{output_filename[1:]}"')
-        run(self.session, "color byattribute MUSCLEalignment palette 1,teal:2,palegoldenrod:3,lightsalmon:4,dimgrey")
+        # --- Color exactly the aligned residues of the selected chain ---
+        columns = residue_columns(chain_obj, sequence1_alignment)
+        colors = {residue: score for residue, score in zip(columns, scores) if residue is not None}
+        color_residues(self.session, "MUSCLEalignment", colors,
+                       "1,teal:2,palegoldenrod:3,lightsalmon:4,dimgrey",
+                       f"{output_dir}/Chain{chain}_column1_proteins_MUSCLEalignment4ChimeraX.defattr")
 
         # --- Apply lighting ---
         run(self.session, "lighting flat")
         run(self.session, "lighting soft")
-    
-        
 
-        
     def save(self):
         #copy output folder to download directory
         download_dir = Path(self.download_path_input.text().strip())
-        mypath = Path().home()
+        source = Path.home() / "ChopChop_output"
+        target = download_dir.expanduser().resolve()
+        problem = None
+        if not source.is_dir():
+            problem = "Nothing to download yet. Run an alignment first."
+        elif target == source.resolve() or source.resolve() in target.parents:
+            problem = f"Choose a download folder outside {source}: that folder is removed after copying."
+        if problem:
+            self.session.logger.warning(problem)
+            show_error(self.tool_window.ui_area, "ChopChopMF", problem)
+            return
         if not download_dir.exists():
             try:
                 download_dir.mkdir(parents=True, exist_ok=True)
             except Exception as e:
                 self.session.logger.warning(f"Failed to create directory {download_dir}: {e}")
                 return
-        output_dir = "{}/ChopChop_output".format(mypath)
+        output_dir = str(source)
         shutil.copytree(output_dir, str(download_dir), dirs_exist_ok=True)
         #delete original output folder
         shutil.rmtree(output_dir)

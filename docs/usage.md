@@ -42,7 +42,7 @@ Where things are read from and saved to, across every tool - handy to know once,
 |---|---|---|
 | Investigate's `<structure-name>.chopchop.json` ("chart file") | ChopChopMF's shared download folder (see below) | Yes - centrally in the **Setup** toolbar tool's **Change…** (load a different/earlier file) and **Save Session As…** (timestamped snapshot), both per model |
 | PDBePISA `.defattr` files (interface class, ΔG coloring) | Next to the loaded PISA XML file | Yes - centrally in the **Setup** toolbar tool, applies to both PDBePISA tabs |
-| ChopMissense `MissenseScores.defattr` | Inside `<uniprot_id>_hotspots/`, in the shared download folder | Yes - via the shared download folder (see below); no dedicated field of its own |
+| ChopMissense `MissenseScores.defattr` (a copy of the assigned values) | Inside `<uniprot_id>_hotspots/`, in the shared download folder | Yes - via the shared download folder (see below); no dedicated field of its own |
 | Batch Analysis / PAE Analysis / Investigate CSV, AI-analysis Markdown | The shared **export folder** (see below) by default, but always asks | Yes - the suggested folder is set centrally in the **Setup** toolbar tool |
 
 !!! info "The shared \"download folder\" and \"export folder\""

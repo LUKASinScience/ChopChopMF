@@ -146,18 +146,15 @@ class CropStructureTool(ToolInstance):
             return
 
         try:
-            # If preview is active, the residues are already selected
-            if not self.preview_active:
-                residues_to_keep = self.parse_residue_range(residue_range)
-                total_residues = self.get_all_residue_numbers(model_id, chain_id)
-                to_remove = [n for n in total_residues if n not in residues_to_keep]
-                if to_remove:
-                    spec = f"#{model_id}/{chain_id}:{','.join(map(str, to_remove))}"
-                    run(self.session, f"select {spec}")
-            
-            # Execute the deletion process
-            run(self.session, "delete sel")
-            run(self.session, "select clear")
+            residues_to_keep = set(self.parse_residue_range(residue_range))
+            total_residues = self.get_all_residue_numbers(model_id, chain_id)
+            if not residues_to_keep.intersection(total_residues):
+                self.session.logger.warning("The range keeps no residue of this chain. Nothing deleted.")
+                return
+            to_remove = [n for n in total_residues if n not in residues_to_keep]
+            if to_remove:
+                # Delete by specifier, never "sel": the user's own selection must not be touched.
+                run(self.session, f"delete #{model_id}/{chain_id}:{','.join(map(str, to_remove))}")
             self.preview_active = False
             self.preview_btn.setText("Hide Deletion Preview")
             self.session.logger.info(f"Cropped Model {model_id} Chain {chain_id}.")
@@ -235,6 +232,8 @@ class CropStructureTool(ToolInstance):
             if not part: continue
             if '-' in part:
                 start, end = map(int, part.split('-'))
+                if start > end:
+                    raise ValueError(f"Range {part} is backwards.")
                 residues.extend(range(start, end+1))
             else:
                 residues.append(int(part))

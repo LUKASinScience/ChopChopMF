@@ -37,7 +37,7 @@ import requests
 import zipfile
 import pandas as pd
 
-from .utils import make_scrollable, make_guide_button, busy_cursor, show_error, safe_extractall, get_settings
+from .utils import make_scrollable, make_guide_button, busy_cursor, show_error, safe_extractall, get_settings, color_residues
 
 REQUEST_TIMEOUT = 20  # seconds
 
@@ -202,85 +202,71 @@ class ChopChopGetMissense(ToolInstance):
                 self.session.logger.warning(f"Failed to create directory {download_dir}: {e}")
                 return
 
+        if self.use_uploaded_tsv_checkbox.isChecked():
+            # Own table: color the selected open model, nothing to download.
+            tsv_file = Path(self.file_path_input.text().strip())
+            if not tsv_file.is_file():
+                self._fail("Provided TSV file does not exist.")
+                return
+            index = self.model_selector.currentIndex()
+            model = self.model_selector.itemData(index) if index >= 0 else None
+            if model is None:
+                self._fail("No open model selected.")
+                return
+            self.color_models([model], tsv_file, download_dir / f"{tsv_file.stem}_AM_score.defattr")
+            return
+
         uniprot_id = self.uniprot_input.text().strip()
         if not uniprot_id:
-            message = "Please provide a UniProt ID."
-            self.session.logger.warning(message)
-            show_error(self.tool_window.ui_area, "ChopChopMF", message)
+            self._fail("Please provide a UniProt ID.")
             return
 
         self.session.logger.info(f"Starting download for UniProt ID: {uniprot_id}")
         zip_file_path, extracted_folder = self.download_hotspot_file(uniprot_id, download_dir)
-
         if not (zip_file_path and extracted_folder):
-            message = f"Failed to download AlphaMissense hotspot data for UniProt ID '{uniprot_id}'."
-            self.session.logger.warning(message)
-            show_error(self.tool_window.ui_area, "ChopChopMF", message)
+            self._fail(f"Failed to download AlphaMissense hotspot data for UniProt ID '{uniprot_id}'.")
             return
-
-        # Try to get the TSV file from the extracted folder
-        downloaded_tsv = next(extracted_folder.glob("*.tsv"), None)
-
-        if self.use_uploaded_tsv_checkbox.isChecked():
-            # Use the user-uploaded TSV
-            tsv_file = Path(self.file_path_input.text().strip())
-            if not tsv_file.exists():
-                self.session.logger.warning("Provided TSV file does not exist. Aborting.")
-                return
-
-            # Determine chain length from the selected open model
-            model_idx = self.model_selector.currentIndex()
-            if model_idx < 0:
-                self.session.logger.warning("No open PDB model selected. Aborting.")
-                return
-
-            open_model = self.model_selector.itemData(model_idx)
-            if not open_model:
-                self.session.logger.warning("Selected model is invalid. Aborting.")
-                return
-
-            chain_length = self.get_chain_length_from_model(open_model)
-            self.session.logger.info(f"Determined chain length from open model: {chain_length}")
-
-            # Generate the defattr file
-            self.process_uploaded_tsv(tsv_file, extracted_folder / "AM_score.defattr", chain_length)
-        else:
-            # Automatic mode: use downloaded TSV, parse PDB from extracted folder
-            if not downloaded_tsv:
-                message = "No TSV file found in the extracted folder."
-                self.session.logger.warning(message)
-                show_error(self.tool_window.ui_area, "ChopChopMF", message)
-                return
-            tsv_file = downloaded_tsv
-            pdb_files = list(extracted_folder.glob("*.pdb"))
-            if not pdb_files:
-                message = "No PDB files found in the extracted folder."
-                self.session.logger.warning(message)
-                show_error(self.tool_window.ui_area, "ChopChopMF", message)
-                return
-            pdb_file = pdb_files[0]
-            chain_length = self.get_chain_length_from_pdb_file(pdb_file)
-            self.session.logger.info(f"Determined chain length from downloaded PDB: {chain_length}")
-
-            # Generate the defattr file
-            self.generate_defattr_file(tsv_file, extracted_folder / "AM_score.defattr", chain_length)
-
-        # Step 4: Load PDB files into ChimeraX
+        tsv_file = next(extracted_folder.glob("*.tsv"), None)
         pdb_files = list(extracted_folder.glob("*.pdb"))
-        if not pdb_files:
-            self.session.logger.warning("No PDB files found in the extracted folder.")
+        if not tsv_file or not pdb_files:
+            self._fail("The downloaded data has no TSV or no PDB file.")
             return
+
+        # Color only the models opened here, not others that are already open.
+        models = []
         for pdb_file in pdb_files:
-            run(self.session, f'open "{pdb_file}"')
+            models.extend(run(self.session, f'open "{pdb_file}"'))
+        self.color_models(models, tsv_file, extracted_folder / "AM_score.defattr")
 
-        # Step 5: Apply coloring using defattr file
-        run(self.session, f'open "{extracted_folder / "AM_score.defattr"}"')
-        self.session.logger.info("Applied coloring using AM_score.defattr")
+    def _fail(self, message):
+        self.session.logger.warning(message)
+        show_error(self.tool_window.ui_area, "ChopChopMF", message)
 
-        # Step 6: Apply coloring with palette
-        run(self.session, "color byattribute AM_score palette 1,navy:2,cornflowerblue:3,red:4,darkred:5,white")
-        self.session.logger.info("Applied color byattribute with custom palette")
-        self.session.logger.info(f"Process completed successfully for UniProt ID {uniprot_id}")
+    def color_models(self, models, tsv_file, defattr_file):
+        """Color the protein residues of `models` by the table's score at their residue number."""
+        try:
+            df = pd.read_csv(tsv_file, sep="\t", engine="python")
+            position_col = next((c for c in df.columns if "position" in c.lower()), None)
+            # The hotspot table also has "mean AM score" (another value): the full column name wins.
+            score_col = "mean AM score from all" if "mean AM score from all" in df.columns else next(
+                (c for c in df.columns if "mean" in c.lower() and "am score" in c.lower()), None)
+            if not position_col or not score_col:
+                raise ValueError("Required columns not found in the TSV file.")
+            codes = {int(p): self.score_code(float(s)) for p, s in zip(df[position_col], df[score_col])}
+            colors = {r: codes.get(r.number, 5) for m in models for r in m.residues
+                      if r.polymer_type == r.PT_AMINO}
+            color_residues(self.session, "AM_score", colors,
+                           "1,navy:2,cornflowerblue:3,red:4,darkred:5,white", defattr_file)
+            self.session.logger.info(f"Colored {len(colors)} residues by AlphaMissense score.")
+        except Exception as e:
+            self._fail(f"AlphaMissense coloring failed: {e}")
+
+    @staticmethod
+    def score_code(score):
+        """1 benign, 2 ambiguous, 3 pathogenic low, 4 pathogenic high, 5 no score."""
+        if not 0 <= score <= 1:
+            return 5
+        return 1 if score < 0.34 else 2 if score < 0.564 else 3 if score < 0.78 else 4
 
     def download_hotspot_file(self, uniprot_id, download_dir):
         base_url = "https://alphamissense.hegelab.org/download_hot"
@@ -303,101 +289,3 @@ class ChopChopGetMissense(ToolInstance):
         except Exception as e:
             self.session.logger.warning(f"Failed during processing: {e}")
             return None, None
-
-    def process_uploaded_tsv(self, tsv_file, defattr_file, chain_length):
-        """Process the uploaded TSV file to generate a defattr file."""
-        try:
-            self.session.logger.info(f"Processing uploaded TSV file: {tsv_file}")
-            df = pd.read_csv(tsv_file, sep="\t", engine='python')
-            position_col = next((col for col in df.columns if "position" in col.lower()), None)
-            score_col = next((col for col in df.columns if "mean" in col.lower() and "am score" in col.lower()), None)
-            if not position_col or not score_col:
-                raise ValueError("Required columns not found in the TSV file.")
-            df = df[[position_col, score_col]]
-            df.columns = ["position", "mean AM score from all"]
-            self.session.logger.info(f"TSV file loaded with {len(df)} rows and {len(df.columns)} columns.")
-            self.generate_defattr_file_from_dataframe(df, defattr_file, chain_length)
-        except Exception as e:
-            self.session.logger.warning(f"Failed to process uploaded TSV file: {e}")
-
-    def generate_defattr_file(self, tsv_file, defattr_file, chain_length):
-        """Generate a defattr file for coloring based on AM_score from a TSV file."""
-        try:
-            df = pd.read_csv(tsv_file, sep="\t", usecols=["position", "mean AM score from all"], engine='python')
-            self.generate_defattr_file_from_dataframe(df, defattr_file, chain_length)
-        except Exception as e:
-            self.session.logger.warning(f"Error generating defattr file from TSV: {e}")
-
-    def generate_defattr_file_from_dataframe(self, df, defattr_file, max_residue_number):
-        """Generate a defattr file from a DataFrame using residues 1..max_residue_number.
-        If a residue is missing in the TSV, a default score of 5 is assigned.
-        """
-        ranges = {
-            "benign": (0, 0.34, 1),
-            "ambiguous": (0.34, 0.564, 2),
-            "patho0": (0.564, 0.78, 3),
-            "patho1": (0.78, 1.0, 4)
-        }
-        header = [
-            "# Coloring scheme:",
-            "# 1: Benign (navy)",
-            "# 2: Ambiguous (cornflowerblue)",
-            "# 3: Pathogenic low (red)",
-            "# 4: Pathogenic high (darkred)",
-            "# 5: No score (white)"
-        ]
-        lines = header + ["attribute: AM_score", "match mode: 1-to-1", "recipient: residues"]
-
-        residue_scores = {}
-        for index, row in df.iterrows():
-            residue_id = int(row["position"])
-            score = float(row["mean AM score from all"])
-            # Assign a default of 5, then override if it falls in a known range
-            assigned_val = 5
-            for category, (low, high, assigned_score) in ranges.items():
-                if low <= score < high:
-                    assigned_val = assigned_score
-                    break
-            residue_scores[residue_id] = assigned_val
-
-        # Fill up from 1..max_residue_number
-        for residue_id in range(1, max_residue_number + 1):
-            assigned_score = residue_scores.get(residue_id, 5)
-            lines.append(f"\t:{residue_id}\t{assigned_score}")
-        lines.append("")
-
-        with open(defattr_file, "w") as f:
-            f.write("\n".join(lines))
-        self.session.logger.info(f"Generated defattr file: {defattr_file}")
-
-    def get_chain_length_from_pdb_file(self, pdb_file):
-        """Parse the PDB file to determine the maximum residue number (chain length)."""
-        max_res = 0
-        try:
-            with open(pdb_file, "r") as f:
-                for line in f:
-                    if line.startswith("ATOM") or line.startswith("HETATM"):
-                        try:
-                            resnum = int(line[22:26].strip())
-                            if resnum > max_res:
-                                max_res = resnum
-                        except ValueError:
-                            continue
-        except Exception as e:
-            self.session.logger.warning(f"Error parsing PDB file {pdb_file}: {e}")
-        return max_res
-
-    def get_chain_length_from_model(self, model):
-        """Determine the maximum residue number from an open ChimeraX model."""
-        max_res = 0
-        try:
-            # Assuming model.atoms is iterable and each atom has 'resid'
-            for atom in model.atoms:
-                if atom.resid > max_res:
-                    max_res = atom.resid
-        except Exception as e:
-            self.session.logger.warning(f"Error reading model {model.id}: {e}")
-        return max_res
-
-
-

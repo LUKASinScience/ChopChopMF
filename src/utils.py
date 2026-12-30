@@ -392,3 +392,36 @@ def get_settings(session):
     if session not in _settings_cache:
         _settings_cache[session] = ChopChopMFSettings(session, "ChopChopMF")
     return _settings_cache[session]
+
+
+def align_pair(session, seq1, seq2):
+    """(alignment, aligned seq1, aligned seq2) from this MUSCLE run, never from an older alignment."""
+    from chimerax.core.commands import run
+    alignment = run(session, f"sequence align {seq1},{seq2} program muscle")
+    first, second = (s.characters for s in alignment.seqs)
+    if first.replace("-", "").replace(".", "").upper() != seq1.upper():
+        first, second = second, first
+    return alignment, first, second
+
+
+def residue_columns(chain, aligned):
+    """The chain's residue for each alignment column; None for gaps and residues missing from the structure."""
+    residues = iter(chain.residues)
+    return [None if c in "-." else next(residues) for c in aligned]
+
+
+def color_residues(session, attr, scores, palette, defattr_path):
+    """Set `attr` on exactly these residues ({residue: value}), color them, and keep a .defattr copy."""
+    from chimerax.atomic import Residue
+    from chimerax.core.commands import run
+    if not scores:
+        raise ValueError("No residues to color.")
+    Residue.register_attr(session, attr, "ChopChopMF", attr_type=int)
+    lines = [f"attribute: {attr}", "match mode: 1-to-1", "recipient: residues"]
+    for r, value in scores.items():
+        setattr(r, attr, value)
+        lines.append(f"\t#{r.structure.id_string}/{r.chain_id}:{r.number}{r.insertion_code}\t{value}")
+    with open(defattr_path, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    spec = " | ".join(sorted({f"#{r.structure.id_string}/{r.chain_id}" for r in scores}))
+    run(session, f"color byattribute r:{attr} {spec} palette {palette}")

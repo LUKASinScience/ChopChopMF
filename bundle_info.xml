@@ -28,7 +28,7 @@ will be displayed without the ChimeraX- prefix.
     <Dependency name="ChimeraX-Graphics" version=">=1.1"/>
     <Dependency name="ChimeraX-Atomic" version=">=1.1"/>
     <Dependency name="PyQt5" version=">=5.15.0"/>
-    <Dependency name="pandas" version=">=1.0.0"/>
+    <Dependency name="pandas" version="~=2.2"/>
     <Dependency name="requests" version=">=2.20"/>
     <Dependency name="matplotlib" version=">=3.0"/>
     <Dependency name="networkx" version=">=3.0"/>

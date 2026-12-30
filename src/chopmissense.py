@@ -35,10 +35,9 @@ from Qt.QtWidgets import (
 from Qt.QtCore import Qt
 import requests
 import pandas as pd
-import tempfile
 import zipfile
 
-from .utils import make_scrollable, make_guide_button, busy_cursor, show_error, safe_extractall, get_settings
+from .utils import make_scrollable, make_guide_button, busy_cursor, show_error, safe_extractall, get_settings, align_pair, residue_columns, color_residues
 
 REQUEST_TIMEOUT = 20  # seconds
 
@@ -173,14 +172,9 @@ class ChopChopMissense(ToolInstance):
         """
         Main workflow:
          1. Retrieve the selected model/chain and human UniProt ID.
-         2. Extract the chain sequence from ChimeraX.
-         3. Download the AlphaMissense hotspot data and extract the human protein sequence from the TSV.
-         4. Perform sequence alignment using Muscle.
-         5. Parse the alignment file to obtain mappings of residues for both sequences.
-         6. Create a defattr file that maps the human AlphaMissense scores to the model residues.
-            Only if the aligned residues are identical is the corresponding score assigned.
-            Otherwise, the default "no score" color (yellow, code 5) is used.
-         7. Apply coloring in ChimeraX.
+         2. Download the AlphaMissense hotspot data and read the human sequence from the TSV.
+         3. Align chain and human sequence with MUSCLE.
+         4. Color the residues of the selected chain only.
         """
         self.session.logger.info("Starting fetch, align, and color process.")
         selected_chain = self.combobox.currentText()
@@ -200,10 +194,11 @@ class ChopChopMissense(ToolInstance):
 
         self.session.logger.info(f"Selected model: {model_id}, chain: {chain_id}")
 
-        # 1. Extract model chain sequence from ChimeraX
-        model_sequence = self.get_chain_sequence_as_string(model_id, chain_id)
-        if not model_sequence:
-            message = "Failed to get chain sequence."
+        # 1. The selected chain and its sequence
+        chain = next((c for m in self.session.models.list() if m.id_string == model_id
+                      for c in getattr(m, "chains", []) if c.chain_id == chain_id), None)
+        if chain is None:
+            message = "Failed to get chain sequence. Refresh the model list and select a protein chain."
             self.session.logger.warning(message)
             show_error(self.tool_window.ui_area, "ChopChopMF", message)
             return
@@ -226,46 +221,8 @@ class ChopChopMissense(ToolInstance):
             self.session.logger.warning("Failed to extract sequence from AlphaMissense TSV.")
             return
 
-        # 3. Perform alignment between the model sequence and the human protein sequence
-        alignment_file = self.perform_alignment(model_sequence, human_sequence, extracted_folder)
-        if not alignment_file:
-            self.session.logger.warning("Failed to perform sequence alignment.")
-            return
-
-        # 4. Parse the alignment file to obtain mappings for both sequences
-        model_aln, human_aln, model_res_numbers, human_res_numbers = self.parse_alignment_with_residues(alignment_file)
-        if model_aln is None or human_aln is None:
-            self.session.logger.warning("Failed to parse alignment file.")
-            return
-
-        # 5. Map human scores to model residues only if the residues match perfectly.
-        self.color_model(model_aln, human_aln, model_res_numbers, human_res_numbers, tsv_file, extracted_folder)
-
-    def get_chain_sequence_as_string(self, model_id, chain_id):
-        """
-        Uses ChimeraX commands to display the sequence for the specified chain,
-        saves it as FASTA, and returns the sequence string (without header).
-        """
-        self.session.logger.info(f"Fetching sequence for model {model_id}, chain {chain_id}.")
-        output_dir = Path(tempfile.gettempdir())
-        output_dir.mkdir(parents=True, exist_ok=True)
-        sequence_path = output_dir / "missense_sequence1.fasta"
-
-        try:
-            run(self.session, f"sequence chain #{model_id}/{chain_id}")
-            run(self.session, f'save "{sequence_path}" format fasta')
-            self.session.logger.info(f"Sequence saved to {sequence_path}.")
-
-            with open(sequence_path, "r", encoding="utf-8-sig") as file:
-                lines = file.readlines()
-
-            seq_lines = [line.strip() for line in lines if not line.startswith(">")]
-            sequence = "".join(seq_lines).replace("\n", "").replace("\r", "")
-            return sequence
-
-        except Exception as e:
-            self.session.logger.warning(f"Error fetching chain sequence: {e}")
-            return None
+        # 3. Align, then 4. color only the selected chain
+        self.color_model(chain, human_sequence, tsv_file, extracted_folder)
 
     def download_hotspot_file(self, uniprot_id, download_dir):
         """
@@ -318,140 +275,30 @@ class ChopChopMissense(ToolInstance):
             self.session.logger.warning(f"Error extracting sequence from TSV: {e}")
             return None
 
-    def perform_alignment(self, sequence1, sequence2, extracted_folder):
+    def color_model(self, chain, human_sequence, tsv_file, extracted_folder):
         """
-        Uses ChimeraX to align the two sequences using MUSCLE and saves the alignment to a FASTA file.
-        Returns the alignment file path.
+        Aligns the chain to the human sequence and gives every chain residue its color code.
+        Only identical residues get the human score; mismatches and gaps are "no score" (yellow, 5).
+        Human residue 1 is row 1 of the TSV.
         """
-        self.session.logger.info("Performing alignment for sequences.")
-        alignment_file_path = extracted_folder / "missense_alignment.fasta"
-
         try:
-            run(self.session, f"sequence align {sequence1},{sequence2} program muscle")
-            run(self.session, f'save "{alignment_file_path}" format fasta alignment 1')
-            self.session.logger.info(f"Alignment completed and saved to {alignment_file_path}.")
-            return alignment_file_path
-
-        except Exception as e:
-            self.session.logger.warning(f"Error during alignment: {e}")
-            return None
-
-    def parse_alignment_with_residues(self, alignment_file):
-        """
-        Parses the FASTA alignment file (assumed to contain exactly two sequences).
-        Returns:
-          - model_aln: aligned model sequence (string)
-          - human_aln: aligned human sequence (string)
-          - model_res_numbers: list mapping each alignment column to the model residue number (or None if gap)
-          - human_res_numbers: list mapping each alignment column to the human residue number (or None if gap)
-        """
-        self.session.logger.info(f"Parsing alignment file: {alignment_file}.")
-        try:
-            with open(alignment_file, "r") as f:
-                lines = f.readlines()
-
-            sequences = []
-            current_seq = ""
-            for line in lines:
-                if line.startswith(">"):
-                    if current_seq:
-                        sequences.append(current_seq)
-                        current_seq = ""
-                else:
-                    current_seq += line.strip()
-            if current_seq:
-                sequences.append(current_seq)
-
-            if len(sequences) < 2:
-                self.session.logger.warning("Alignment file does not contain two sequences.")
-                return None, None, None, None
-
-            # Assume first sequence is from the model and second from the human protein
-            model_aln = sequences[0]
-            human_aln = sequences[1]
-
-            model_res_numbers = []
-            human_res_numbers = []
-            model_counter = 1
-            human_counter = 1
-            aln_length = len(model_aln)
-            for i in range(aln_length):
-                if model_aln[i] == "-":
-                    model_res_numbers.append(None)
-                else:
-                    model_res_numbers.append(model_counter)
-                    model_counter += 1
-                if human_aln[i] == "-":
-                    human_res_numbers.append(None)
-                else:
-                    human_res_numbers.append(human_counter)
-                    human_counter += 1
-
-            self.session.logger.info("Alignment parsed successfully with residue mappings.")
-            return model_aln, human_aln, model_res_numbers, human_res_numbers
-
-        except Exception as e:
-            self.session.logger.warning(f"Error parsing alignment file: {e}")
-            return None, None, None, None
-
-    def color_model(self, model_aln, human_aln, model_res_numbers, human_res_numbers, tsv_file, extracted_folder):
-        """
-        Creates a .defattr file that maps the AlphaMissense scores (from the human protein)
-        to the corresponding model chain residues using the alignment.
-        For each alignment column where both sequences have a residue and the residue letters match exactly,
-        the human residue number is used to look up its score (from the TSV), and that score is assigned to
-        the corresponding model residue number. If the residue letters differ or a gap is present,
-        the default "no score" color (yellow, code 5) is assigned.
-        """
-        self.session.logger.info("Coloring model based on alignment and AlphaMissense data.")
-        try:
-            df = pd.read_csv(tsv_file, sep="\t", engine="python")
-            score_col = "mean AM score from all"
-            if score_col not in df.columns:
-                raise ValueError(f"Column '{score_col}' not found in TSV file.")
-            scores = df[score_col].tolist()  # human residue 1 corresponds to scores[0]
-
-            # Build a mapping from model residue number to the human score,
-            # but only if the aligned residue letters match exactly.
-            model_score_mapping = {}
-            for i in range(len(model_aln)):
-                m_res = model_res_numbers[i]
-                h_res = human_res_numbers[i]
-                if m_res is not None and h_res is not None and model_aln[i] == human_aln[i]:
-                    if 1 <= h_res <= len(scores):
-                        model_score_mapping[m_res] = scores[h_res - 1]
-
-            model_length = max([num for num in model_res_numbers if num is not None])
-
-            attribute_lines = [
-                "attribute: MissenseScores",
-                "match mode: 1-to-1",
-                "recipient: residues"
-            ]
-            for r in range(1, model_length + 1):
-                score = model_score_mapping.get(r, None)
-                if score is None:
-                    color_code = 5  # Default "no score" color (yellow)
-                else:
-                    if score > 0.78:
-                        color_code = 4
-                    elif score > 0.564:
-                        color_code = 3
-                    elif score > 0.34:
-                        color_code = 2
-                    else:
-                        color_code = 1
-                attribute_lines.append(f"\t:{r}\t{color_code}")
-
-            attribute_file = extracted_folder / "MissenseScores.defattr"
-            with open(attribute_file, "w") as f:
-                f.write("\n".join(attribute_lines))
-                f.write("\n")
-            self.session.logger.info(f"Attributes saved to {attribute_file}.")
-
-            run(self.session, f'open "{attribute_file}"')
-            run(self.session, "color byattribute MissenseScores palette 1,navy:2,cornflowerblue:3,firebrick:4,darkred:5,yellow")
-            self.session.logger.info("Coloring completed successfully.")
-
+            scores = pd.read_csv(tsv_file, sep="\t", engine="python")["mean AM score from all"].tolist()
+            _alignment, model_aln, human_aln = align_pair(self.session, chain.characters, human_sequence)
+            codes = {}
+            human_index = 0
+            for residue, m, h in zip(residue_columns(chain, model_aln), model_aln, human_aln):
+                if residue is not None:
+                    code = 5
+                    if m == h and human_index < len(scores):
+                        score = scores[human_index]
+                        code = 4 if score > 0.78 else 3 if score > 0.564 else 2 if score > 0.34 else 1
+                    codes[residue] = code
+                if h not in "-.":
+                    human_index += 1
+            color_residues(self.session, "MissenseScores", codes,
+                           "1,navy:2,cornflowerblue:3,firebrick:4,darkred:5,yellow",
+                           extracted_folder / "MissenseScores.defattr")
+            self.session.logger.info(f"Colored {len(codes)} residues of chain {chain.chain_id}.")
         except Exception as e:
             self.session.logger.warning(f"Error during coloring: {e}")
+            show_error(self.tool_window.ui_area, "ChopChopMF", f"AlphaMissense coloring failed: {e}")

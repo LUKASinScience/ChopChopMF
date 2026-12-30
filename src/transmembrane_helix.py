@@ -132,11 +132,11 @@ class TransmembraneHelix(ToolInstance):
             self._write_attributes(residues)
 
             if self._hits:
-                specs = [f"/{h['start_residue'].chain_id}:{h['start_residue'].number}-{h['end_residue'].number}"
+                specs = [f"#{structure_id}/{h['start_residue'].chain_id}:{h['start_residue'].number}-{h['end_residue'].number}"
                          for h in self._hits]
-                run(self.session, f"select {' '.join(specs)}")
-                run(self.session, f"color {' '.join(specs)} gold")
-                run(self.session, f"style {' '.join(specs)} cartoon")
+                run(self.session, f"select {''.join(specs)}")
+                run(self.session, f"color {''.join(specs)} gold")
+                run(self.session, f"cartoon {''.join(specs)}")
             self.results_button.setEnabled(True)
             self.session.logger.info(f"TM Helix: {len(self._hits)} candidate helix(es) found.")
 
