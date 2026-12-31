@@ -163,7 +163,7 @@ will be displayed without the ChimeraX- prefix.
     <ChimeraXClassifier>ChimeraX :: Command :: chopchop guide :: General :: Open the ChopChopMF guide in a browser</ChimeraXClassifier>
     <ChimeraXClassifier>ChimeraX :: Command :: chopchop batch :: General :: Batch interface scores across several models</ChimeraXClassifier>
     <ChimeraXClassifier>ChimeraX :: Command :: chopchop cellbiobatch :: General :: Batch Cell Biology scans across several models</ChimeraXClassifier>
-    <ChimeraXClassifier>ChimeraX :: Command :: chopchop pisa :: General :: Parse a PDBePISA XML and select/color/write .defattr for interface residues</ChimeraXClassifier>
+    <ChimeraXClassifier>ChimeraX :: Command :: chopchop pisa :: General :: Parse a PDBePISA CSV or XML and select/color/write .defattr for interface residues</ChimeraXClassifier>
   </Classifiers>
 </BundleInfo>
 

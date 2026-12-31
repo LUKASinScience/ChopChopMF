@@ -53,14 +53,49 @@ from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 
 
-def parse_pdbepisa_xml_file(xml_file):
-    """(residues_by_chain, defattr_lines) parsed from a PDBePISA
-    interface-residues XML export - raises xml.etree.ElementTree.ParseError
-    on malformed XML. Pure (no Qt, no ChimeraX session) so it's reusable
-    from the CLI (cli.py's chopchop pisa) without a GUI."""
-    tree = ET.parse(xml_file)
-    root = tree.getroot()
+def read_pisa_residues(path):
+    """List of {"chain", "res", "bsa", "hsdc", "dg"} (bsa/dg floats or None,
+    hsdc "", "H", "S" or "HS") from a PDBePISA interface-residues export:
+    either the old XML or the CSV ("interfacing-residues_table_...csv") of the
+    new PDBePISA site. Pure (no Qt, no session). Raises
+    xml.etree.ElementTree.ParseError (bad XML) or ValueError (bad CSV)."""
+    def num(text):
+        try:
+            return float(str(text).strip())
+        except (TypeError, ValueError):
+            return None
 
+    rows = []
+    if str(path).lower().endswith(".csv"):
+        import csv
+        with open(path, newline="", encoding="utf-8-sig") as fh:
+            reader = csv.DictReader(fh)
+            need = {"auth_asym_id", "auth_seq_id", "bsa"}
+            if not need.issubset(reader.fieldnames or []):
+                raise ValueError("not a PDBePISA interfacing-residues CSV (columns auth_asym_id, auth_seq_id, bsa expected)")
+            for r in reader:
+                rows.append({"chain": r["auth_asym_id"].strip(), "res": r["auth_seq_id"].strip(),
+                             "bsa": num(r["bsa"]), "hsdc": (r.get("bonds") or "").strip(),
+                             "dg": num(r.get("solv_energy"))})
+        return rows
+
+    for residue in ET.parse(path).getroot().findall('.//RESIDUE'):
+        structure = residue.find('STRUCTURE')
+        if structure is None or not structure.text:
+            continue
+        chain_id, _, residue_info = structure.text.strip().partition(':')
+        bsa, hsdc, dg = (residue.find(t) for t in ('BURIEDSURFACEAREA', 'HSDC', 'SOLVATIONENERGY'))
+        rows.append({"chain": chain_id.strip(), "res": ''.join(filter(str.isdigit, residue_info)),
+                     "bsa": num(bsa.text) if bsa is not None else None,
+                     "hsdc": hsdc.text.strip() if hsdc is not None and hsdc.text else "",
+                     "dg": num(dg.text) if dg is not None else None})
+    return rows
+
+
+def parse_pdbepisa_xml_file(xml_file):
+    """(residues_by_chain, defattr_lines) from a PDBePISA interface-residues
+    export (XML or CSV, see read_pisa_residues). Pure, so the CLI
+    (chopchop pisa) can use it without a GUI."""
     residues_by_chain = {}
     defattr_lines = [
         "#\n",
@@ -73,34 +108,12 @@ def parse_pdbepisa_xml_file(xml_file):
         "match mode: 1-to-1\n",
         "recipient: residues\n"
     ]
-
-    for residue in root.findall('.//RESIDUE'):
-        structure_element = residue.find('STRUCTURE')
-        bsa_element = residue.find('BURIEDSURFACEAREA')
-        hsdc_element = residue.find('HSDC')
-
-        if structure_element is not None and bsa_element is not None and bsa_element.text:
-            structure_text = structure_element.text.strip()
-            bsa_value = float(bsa_element.text.strip())
-            hsdc_value = hsdc_element.text.strip() if hsdc_element is not None else ""
-
-            chain_id, _, residue_info = structure_text.partition(':')
-            chain_id = chain_id.strip()
-            res_num = ''.join(filter(str.isdigit, residue_info))
-
-            if bsa_value > 0:
-                if chain_id not in residues_by_chain:
-                    residues_by_chain[chain_id] = []
-                residues_by_chain[chain_id].append(res_num)
-
-                score = 1
-                if hsdc_value == "H":
-                    score = 2
-                elif hsdc_value == "HS":
-                    score = 3
-
-                defattr_lines.append(f"/{chain_id}:{res_num}\t{score}\n")
-
+    for r in read_pisa_residues(xml_file):
+        if r["bsa"] and r["bsa"] > 0:
+            residues_by_chain.setdefault(r["chain"], []).append(r["res"])
+            # S alone (salt bridge without H-bond, CSV only) counts like HS
+            score = 3 if r["hsdc"] in ("HS", "S") else 2 if r["hsdc"] == "H" else 1
+            defattr_lines.append(f"/{r['chain']}:{r['res']}\t{score}\n")
     return residues_by_chain, defattr_lines
 
 
@@ -201,7 +214,7 @@ class PDBePISA(ToolInstance):
         self.tool_window = MainToolWindow(self)
 
         # ΔG state for multi-file handling
-        self.dg_xml_data = {}        # {basename.xml: parsed XML root}
+        self.dg_xml_data = {}        # {basename: list of residue records}
         self.dg_xml_paths = {}       # {basename.xml: full Path} - so the defattr can be written next to it
         self.active_dg_file = None   # name of the active XML in the dropdown
         self.append_mode = False     # cumulative vs. single-file coloring
@@ -278,11 +291,11 @@ class PDBePISA(ToolInstance):
         title.setFont(title_font)
         layout.addWidget(title)
 
-        description = QLabel("Score interface residues from a PDBePISA XML export - see the guide (📖 above) for how to get that file.")
+        description = QLabel("Score interface residues from a PDBePISA CSV or XML export - see the guide (📖 above) for how to get that file.")
         description.setWordWrap(True)
         layout.addWidget(description)
 
-        layout.addWidget(QLabel("Target model (structure the XML residues belong to):"))
+        layout.addWidget(QLabel("Target model (structure the interface residues belong to):"))
         self.pisa_tab1_model_selector = QComboBox()
         layout.addWidget(self.pisa_tab1_model_selector)
 
@@ -292,7 +305,7 @@ class PDBePISA(ToolInstance):
 
         self._populate_pisa_models(self.pisa_tab1_model_selector)
 
-        file_button = QPushButton("Select PDBePISA XML File")
+        file_button = QPushButton("Select PDBePISA file (CSV or XML)")
         file_button.clicked.connect(self.select_file)
         layout.addWidget(file_button)
 
@@ -360,8 +373,8 @@ class PDBePISA(ToolInstance):
 
     def select_file(self):
         xml_file, _ = QFileDialog.getOpenFileName(
-            caption="Select PDBePISA XML File",
-            filter="XML Files (*.xml)"
+            caption="Select PDBePISA interfacing-residues file (CSV or XML)",
+            filter="PDBePISA export (*.csv *.xml)"
         )
         if xml_file:
             residues_by_chain, defattr_lines = self.parse_pdbepisa_xml(xml_file)
@@ -402,7 +415,7 @@ class PDBePISA(ToolInstance):
     def parse_pdbepisa_xml(self, xml_file):
         try:
             return parse_pdbepisa_xml_file(xml_file)
-        except (ET.ParseError, OSError) as e:
+        except (ET.ParseError, ValueError, OSError) as e:
             message = f"Could not read/parse {xml_file}: {e}"
             self.session.logger.error(message)
             show_error(self.tool_window.ui_area, "ChopChopMF", message)
@@ -434,7 +447,7 @@ class PDBePISA(ToolInstance):
         layout.setAlignment(Qt.AlignTop)
         layout.addWidget(make_guide_button("4-analyze-structure"))
 
-        layout.addWidget(QLabel("Target model (structure the XML residues belong to):"))
+        layout.addWidget(QLabel("Target model (structure the interface residues belong to):"))
         self.pisa_tab2_model_selector = QComboBox()
         layout.addWidget(self.pisa_tab2_model_selector)
 
@@ -444,18 +457,18 @@ class PDBePISA(ToolInstance):
 
         self._populate_pisa_models(self.pisa_tab2_model_selector)
 
-        file_btn = QPushButton("Load PDBePISA XML File")
+        file_btn = QPushButton("Load PDBePISA file (CSV or XML)")
         file_btn.clicked.connect(self.load_xml_for_dg)
         layout.addWidget(file_btn)
 
         # Active XML selector
-        layout.addWidget(QLabel("Active XML file:"))
+        layout.addWidget(QLabel("Active file:"))
         self.dg_selector = QComboBox()
         self.dg_selector.currentIndexChanged.connect(self.set_active_dg_file)
         layout.addWidget(self.dg_selector)
 
         # Append mode checkbox
-        self.append_checkbox = QCheckBox("Append mode (cumulative across all loaded XMLs)")
+        self.append_checkbox = QCheckBox("Append mode (cumulative across all loaded files)")
         self.append_checkbox.stateChanged.connect(self.toggle_append_mode)
         layout.addWidget(self.append_checkbox)
 
@@ -685,16 +698,15 @@ class PDBePISA(ToolInstance):
     # ---- multi-XML handling (ΔG tab) ----
     def load_xml_for_dg(self):
         fname, _ = QFileDialog.getOpenFileName(
-            caption="Select PDBePISA XML File",
-            filter="XML Files (*.xml)"
+            caption="Select PDBePISA interfacing-residues file (CSV or XML)",
+            filter="PDBePISA export (*.csv *.xml)"
         )
         if not fname:
             return
         try:
-            tree = ET.parse(fname)
-            root = tree.getroot()
-        except ET.ParseError as e:
-            message = f"XML parsing error: {e}"
+            root = read_pisa_residues(fname)
+        except (ET.ParseError, ValueError, OSError) as e:
+            message = f"Could not read {fname}: {e}"
             self.session.logger.error(message)
             show_error(self.tool_window.ui_area, "ChopChopMF", message)
             return
@@ -768,21 +780,10 @@ class PDBePISA(ToolInstance):
         seen = set()  # avoid duplicate entries when appending
         skipped_neutral = 0
         for root in xml_roots:
-            for residue in root.findall('.//RESIDUE'):
-                struct = residue.find('STRUCTURE')
-                dg = residue.find('SOLVATIONENERGY')
-                bsa = residue.find('BURIEDSURFACEAREA')
-
-                if struct is None or dg is None or dg.text is None:
-                    continue
-
-                try:
-                    dg_val = float(dg.text.strip())
-                    if bsa is None or float(bsa.text.strip()) == 0.0:
-                        # no buried area -> keep neutral
-                        continue
-                except Exception:
-                    continue
+            for rec in root:
+                dg_val = rec["dg"]
+                if dg_val is None or not rec["bsa"]:
+                    continue  # no ΔG, or no buried area -> keep neutral
 
                 # Keep ΔG==0 or |ΔG| ≤ ε neutral (omit from defattr)
                 if dg_val == 0.0:
@@ -798,8 +799,7 @@ class PDBePISA(ToolInstance):
                 if filter_active and dg_val < cutoff:
                     continue
 
-                chain_id, _, residue_info = struct.text.strip().partition(':')
-                res_num = ''.join(filter(str.isdigit, residue_info))
+                chain_id, res_num = rec["chain"], rec["res"]
                 key = (chain_id, res_num)
                 if key in seen:
                     continue

@@ -15,7 +15,7 @@ icon: lucide/scissors
 
 ![ChopChopMF teaser: all toolbar tools, each with its icon, on EGFR, 1m17 and hemoglobin 4hhb](assets/teaser.gif)
 
-*Teaser: every toolbar tool in the order of the guide, shown on EGFR (UniProt P00533, AlphaFold DB model), the EGFR kinase domain (PDB 1m17) and hemoglobin (PDB 4hhb)*
+*Teaser: every toolbar tool at work, in the order of the guide - fetching EGFR, aligning to a UniProt sequence, cropping to the kinase domain, PDBePISA interface and ΔG coloring on hemoglobin 4hhb, Foldseek hits, Investigate and the Cell Biology tools*
 
 ## Why ChopChopMF
 

@@ -4,7 +4,7 @@ Faster, friendlier protein structure analysis in ChimeraX: alignments, AlphaMiss
 
 ![ChopChopMF teaser](https://raw.githubusercontent.com/LUKASinScience/ChopChopMF/main/docs/assets/teaser.gif)
 
-*Teaser: every toolbar tool in the order of the guide, shown on EGFR (UniProt P00533, AlphaFold DB model), the EGFR kinase domain (PDB 1m17) and hemoglobin (PDB 4hhb)*
+*Teaser: every toolbar tool at work, in the order of the guide - fetching EGFR, aligning to a UniProt sequence, cropping to the kinase domain, PDBePISA interface and ΔG coloring on hemoglobin 4hhb, Foldseek hits, Investigate and the Cell Biology tools*
 
 **Guide with screenshots:** [lukasinscience.github.io/ChopChopMF](https://lukasinscience.github.io/ChopChopMF/) ·
 **Source:** [github.com/LUKASinScience/ChopChopMF](https://github.com/LUKASinScience/ChopChopMF)

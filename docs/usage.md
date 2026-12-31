@@ -41,7 +41,7 @@ Where things are read from and saved to, across every tool - handy to know once,
 | What | Default location | Changeable? |
 |---|---|---|
 | Investigate's `<structure-name>.chopchop.json` ("chart file") | ChopChopMF's shared download folder (see below) | Yes - centrally in the **Setup** toolbar tool's **Change…** (load a different/earlier file) and **Save Session As…** (timestamped snapshot), both per model |
-| PDBePISA `.defattr` files (interface class, ΔG coloring) | Next to the loaded PISA XML file | Yes - centrally in the **Setup** toolbar tool, applies to both PDBePISA tabs |
+| PDBePISA `.defattr` files (interface class, ΔG coloring) | Next to the loaded PISA file | Yes - centrally in the **Setup** toolbar tool, applies to both PDBePISA tabs |
 | ChopMissense `MissenseScores.defattr` (a copy of the assigned values) | Inside `<uniprot_id>_hotspots/`, in the shared download folder | Yes - via the shared download folder (see below); no dedicated field of its own |
 | Batch Analysis / PAE Analysis / Investigate CSV, AI-analysis Markdown | The shared **export folder** (see below) by default, but always asks | Yes - the suggested folder is set centrally in the **Setup** toolbar tool |
 
@@ -496,33 +496,30 @@ A platform for both inexperienced and advanced users to analyze complexes effici
 
 === "Interface Scoring"
 
-    !!! experiment  "How to get the XML file"
+    !!! experiment  "How to get the PDBePISA file (CSV)"
 
         To obtain the required data for the scoring module, follow these steps:
 
         1.  **Open PDBePISA:** [Click to open PDBePISA Website](https://www.ebi.ac.uk/pdbe/pisa/){:target="_blank"}
             * Press the `Launch PDBePisa` button.
-            
 
         2.  **Submit Structure:** Enter your **PDB ID** or upload your `.pdb` file and click **Analyze**.
             *  Select `Coordinate file` to upload your structure of the protein complex
-            
-        3.  **Interface List:** Click the **Interfaces** button to see the list of identified macromolecular contacts.
-        4.  **Detail View:** Press the **Details** button for the specific interface you want to analyze.
-        5.  **Configure Display:** Scroll down to the **Interfacing residues** section.
-        6.  **Export:** * Set the **Display level** to **Residues**.
-            * Press the **XML** button.
-            * Save the `.xml` file to your computer.
 
-    
+        3.  **Interface List:** Open the **Interfaces** tab to see the list of identified macromolecular contacts. Its **Download CSV** button saves the overview table (area, ΔG, hydrogen bonds, salt bridges per interface) - handy to choose an interface, but not needed by ChopChopMF.
+        4.  **Detail View:** Open the interface you want to analyze (its number is in the first column).
+        5.  **Interfacing residues:** Scroll down to the **Interfacing residues** table.
+        6.  **Export:** Press its **Download CSV** button and save the file (`interfacing-residues_table_..._<interface>.csv`).
+
+        The old PDBePISA XML export still loads too.
 
     **Using the ChopChopMF Interface**
 
-    Once you have your XML file, use the **Interface Scoring** tab as follows:
+    Once you have your CSV (or XML) file, use the **Interface Scoring** tab as follows:
 
-    1. **Select the target model:** pick the model the XML residues belong to, e.g. `Model 1`. Click **↻ Refresh model list** if it isn't listed.
-    2. **Load Data:** Click **Select PDBePISA XML File** and upload the file you just downloaded.
-    3. **Map Interfaces:** Loading the file already selects and colors the interface residues in darkorange. To (re-)apply the full 3-way scoring, click **ChopChop PISA Interfaces** and select the `_output.defattr` file - by default written next to your XML, or in the folder set centrally in ChopChopMF's **Setup** toolbar tool (applies to this tab and the ΔG Filter tab below; the label here shows the current value but isn't editable in-tab anymore - see [7. Setup](#7-setup)).
+    1. **Select the target model:** pick the model the interface residues belong to, e.g. `Model 1`. Click **↻ Refresh model list** if it isn't listed.
+    2. **Load Data:** Click **Select PDBePISA file (CSV or XML)** and choose the file you just downloaded.
+    3. **Map Interfaces:** Loading the file already selects and colors the interface residues in darkorange. To (re-)apply the full 3-way scoring, click **ChopChop PISA Interfaces** and select the `_output.defattr` file - by default written next to your file, or in the folder set centrally in ChopChopMF's **Setup** toolbar tool (applies to this tab and the ΔG Filter tab below; the label here shows the current value but isn't editable in-tab anymore - see [7. Setup](#7-setup)).
     4. **Scoring Scheme:** The tool automatically categorizes residues based on:
 
         * <span style="color:darkorange">■</span> **Buried:** Residues hidden in the interface.
@@ -538,13 +535,13 @@ A platform for both inexperienced and advanced users to analyze complexes effici
 
     !!! abstract "**PDBePISA: Solvation Energy (ΔG) Analysis**"
 
-        The **ΔG Filter** tab in ChopChopMF allows you to visualize the thermodynamic contribution of specific residues to the interface stability, based on the `SOLVATIONENERGY` values provided in the PISA XML.
+        The **ΔG Filter** tab in ChopChopMF allows you to visualize the thermodynamic contribution of specific residues to the interface stability, based on the `SOLVATIONENERGY` values provided in the PISA export (`solv_energy` column of the CSV, `SOLVATIONENERGY` in the XML).
 
     **1. Setting up the Filter**
 
-    1. **Select the target model:** pick the model the XML residues belong to, e.g. `Model 1`.
-    2. **Load XML:** Click **Load PDBePISA XML File** to bring in your data. You can load more than one XML (e.g. for several interfaces of the same complex) and switch between them with the **Active XML file** dropdown.
-    3. **Append Mode (optional):** Toggle this to accumulate residues across *all* loaded XMLs at once instead of just the active one.
+    1. **Select the target model:** pick the model the interface residues belong to, e.g. `Model 1`.
+    2. **Load file:** Click **Load PDBePISA file (CSV or XML)** to bring in your data. You can load more than one file (e.g. for several interfaces of the same complex) and switch between them with the **Active file** dropdown.
+    3. **Append Mode (optional):** Toggle this to accumulate residues across *all* loaded files at once instead of just the active one.
     4. **Neutral band (optional):** Leave **Neutral band (±ε)** checked to keep near-zero residues (default `ε = 0.01 kcal/mol`) colored `lightgrey` as a baseline, so only meaningfully stabilizing/destabilizing residues stand out.
     5. **ΔG Cutoff:** Use the slider to set a threshold, e.g. `0.50 kcal/mol`. With **Only show residues ≥ cutoff** checked, residues below that are excluded from coloring.
 
@@ -562,12 +559,12 @@ A platform for both inexperienced and advanced users to analyze complexes effici
 
     ??? example "Understanding the Data"
 
-        * **Source:** Values are read directly from the `SOLVATIONENERGY` field in the XML.
+        * **Source:** Values are read directly from the `solv_energy` column of the CSV (`SOLVATIONENERGY` in the XML).
 
-        * **Exclusions:** Residues with ΔG = 0.0 or a `BURIEDSURFACEAREA = 0` are automatically excluded to avoid noise from non-interfacing residues.
+        * **Exclusions:** Residues with ΔG = 0.0 or a buried surface area (`bsa`) of 0 are automatically excluded to avoid noise from non-interfacing residues.
 
     ??? example "Example: finding the hotspot residues of one interface"
-        1. Get the XML from the PDBePISA website (see the tip above), pick `Model 1` in **Interface Scoring**, load it.
+        1. Get the CSV from the PDBePISA website (see the tip above), pick `Model 1` in **Interface Scoring**, load it.
         2. Click **ChopChop ΔG Coloring**, then **Plot ΔG Values** - the scatter plot's outliers on the destabilizing side are your hotspots.
         3. Set the **ΔG Cutoff** slider just below the lowest outlier's value, tick **Only show residues ≥ cutoff** - only the hotspots stay colored in the 3D view.
 
@@ -785,7 +782,7 @@ Available commands (structure is always an atomspec, e.g. `#1`):
 - `chopchop disulfides <structure> [maxDist <n>]` - lists Cys pairs with SG atoms within maxDist (default 2.5 Å) and whether the file carries a bond between them
 - `chopchop batch <structure1> <structure2> ... [chain1 <id>] [chain2 <id>]` - interface scores across several models at once, same as Batch Analysis's **Batch** tab (with `chain1`/`chain2`: same-letters rule; without: first-chain(s)-vs-last-chain rule)
 - `chopchop cellbiobatch <phospho|signalpeptide|tmhelix|all> <structure1> <structure2> ...` - the corresponding Cell Biology scan(s) across several models at once, same as Batch Analysis's **Cell Biology** tab
-- `chopchop pisa <xmlFile> <structure>` - parses a PDBePISA interface-residues XML export, selects and colors the interface residues, and writes the `.defattr` file, same as PDBePISA's Tab 1
+- `chopchop pisa <file> <structure>` - parses a PDBePISA interface-residues CSV (or XML) export, selects and colors the interface residues, and writes the `.defattr` file, same as PDBePISA's Tab 1
 - `chopchop guide [anchor <section-anchor>]` - opens this guide in a browser, optionally at a specific section (e.g. `anchor 5-cell-biology`) - useful from a pure-terminal session with no other way to reach the docs
 
 !!! info "Not every tool is scriptable yet"

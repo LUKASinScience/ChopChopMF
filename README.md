@@ -22,7 +22,7 @@
 
 <p align="center"><img src="docs/assets/teaser.gif" alt="ChopChopMF teaser: all toolbar tools, each with its icon, on EGFR, 1m17 and hemoglobin 4hhb" width="560" /></p>
 
-<p align="center"><sub>Teaser: every toolbar tool in the order of the guide, shown on EGFR (UniProt P00533, AlphaFold DB model), the EGFR kinase domain (PDB 1m17) and hemoglobin (PDB 4hhb)</sub></p>
+<p align="center"><sub>Teaser: every toolbar tool at work, in the order of the guide - fetching EGFR, aligning to a UniProt sequence, cropping to the kinase domain, PDBePISA interface and ΔG coloring on hemoglobin 4hhb, Foldseek hits, Investigate and the Cell Biology tools</sub></p>
 
 > **New in 1.6: AlphaFold Kinome.** The **Phospho Sites** tool has a new **AlphaFold Kinome** tab (and `chopchop kinome`): for every catalogued Ser/Thr site it shows which kinases are predicted to phosphorylate it, draws the site trust score (ETD@10) as a worm plot on the cartoon, compares it with your own phosphosite table and the UniProt known sites, and exports an experiment shortlist. Data come from the AlphaFold Database at click time (CC BY-NC 4.0, never bundled). [Read the guide](https://lukasinscience.github.io/ChopChopMF/usage/#5-cell-biology)
 >

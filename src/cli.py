@@ -576,7 +576,7 @@ def chopchop_pisa(session, xmlFile, structure):
 
     try:
         residues_by_chain, defattr_lines = pdbepisa.parse_pdbepisa_xml_file(xmlFile)
-    except (ET.ParseError, OSError) as e:
+    except (ET.ParseError, ValueError, OSError) as e:
         session.logger.error(f"chopchop pisa: could not read/parse {xmlFile}: {e}")
         return
 
@@ -598,7 +598,7 @@ def chopchop_pisa(session, xmlFile, structure):
 
 chopchop_pisa_desc = CmdDesc(
     required=[("xmlFile", StringArg), ("structure", AtomicStructureArg)],
-    synopsis="Parse a PDBePISA interface-residues XML, write its .defattr, and select/color the interface residues",
+    synopsis="Parse a PDBePISA interface-residues CSV or XML, write its .defattr, and select/color the interface residues",
 )
 
 
