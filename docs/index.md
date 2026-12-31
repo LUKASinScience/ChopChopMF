@@ -1,66 +1,73 @@
-<div class="brand-container">
-  <img src="assets/logo.png">
-  <h1>hopChopMF</h1>
-</div>
+---
+icon: lucide/scissors
+---
 
-Welcome to the official guide for [**ChopChopMF**](https://cxtoolshed.rbvi.ucsf.edu/apps/chimeraxchopchopmf){ target="_blank" }, a specialized interface for fast and accessible protein structure analysis within [UCSF ChimeraX](https://www.cgl.ucsf.edu/chimerax/){ target="_blank" }.
+<p align="center">
+  <img src="assets/logo.png" width="72" height="72" alt="ChopChopMF icon">
+</p>
 
+# ChopChopMF
 
+**Faster, friendlier protein structure analysis in UCSF ChimeraX. A toolbar for alignments, AlphaMissense, AlphaFold Kinome, PAE interface scores, Foldseek, PDBePISA and more.**
 
-## :material-information-outline: Overview
-ChopChopMF streamlines the process of analyzing protein structures by providing an intuitive toolkit for researchers. Whether you are working with AlphaFold predictions, cryo-EM models, or experimental PDB structures, ChopChopMF helps you **chopchop** through the complexity of molecular data.
+[Install from the Toolshed](https://cxtoolshed.rbvi.ucsf.edu/apps/chimeraxchopchopmf){ .md-button .md-button--primary }
+[Read the guide](usage.md){ .md-button }
 
-!!! question "Why did we develop ChopChopMF?"
-    **Our mission is to democratize structural biology a bit more.**
-     By eliminating the requirement for extensive command-line expertise, ChopChopMF empowers a diverse range of researchers to use the full potential of structural protein data. While providing an accessible entry point for newcomers to perform analysis—such as mapping sequence alignments, mutations, and protein-protein interfaces directly onto 3D structures— it also serves as a efficiency platform for advanced users. By automating routine workflows, experts can save valuable time and focus their efforts on more specific downstream research.
+![ChopChopMF teaser: toolbar tools applied to the AlphaFold model of EGFR and to hemoglobin 4hhb](assets/teaser.gif)
 
-    Ultimately, **ChopChopMF** acts as a **bridge between disciplines**. It enables researchers from outside the structural biology field to better access, interpret, and share the structural protein data that structural biologists work so hard on to produce. Our goal is to create a more integrated research environment where structural insights are seamlessly shared and understood across all biological sciences.
+*Teaser: EGFR (UniProt P00533, AlphaFold DB model) and hemoglobin (PDB 4hhb)*
 
-### :material-star-outline: Key Features
+## Why ChopChopMF
+
+- **No commands needed.** Every tool is a toolbar button; ChopChopMF runs the ChimeraX commands for you.
+- **For AlphaFold and experimental models.** pLDDT, PAE, interface scores, AlphaMissense, Kinome, Foldseek and PDBePISA in one place.
+- **Investigate.** Pulls every value any tool has computed into one residue-by-residue Chart with a Health Check and a PDF report.
+- **Scriptable.** The same analyses run as `chopchop ...` commands, also headless, with JSON output for scripts and AI assistants.
+
+## See it
 
 <div class="grid cards" markdown>
 
--   :material-flash-outline: **Fast Analysis**
+-   ![Toolbar](assets/toolbar.png)
 
-    ---
+    **The toolbar**: all tools in the ChopChopMF tab. [The toolbar](usage.md#the-toolbar)
 
-    Optimized workflows to reduce the time looking up commands - all GUI based for easier and faster workflows.
+-   ![Investigate](assets/investigate.png)
 
--   :material-puzzle-outline: **ChimeraX Native**
+    **Investigate**: every computed value per residue. [Analyze Structure](usage.md#4-analyze-structure)
 
-    ---
+-   ![Batch Analysis](assets/batch_analysis.png)
 
-    Fully integrated into the ChimeraX environment via the [Toolshed](https://cxtoolshed.rbvi.ucsf.edu/apps/chimeraxchopchopmf){ target="_blank" }.
+    **Batch Analysis**: interface scores and Cell Biology scans over many models. [Analyze Structure](usage.md#4-analyze-structure)
 
--   :material-account-heart-outline: **Accessibility**
+-   ![Setup](assets/setup.png)
 
-    ---
-
-    A simplified interface that makes advanced structural analysis tools available to a broader range of users.
-
--   :material-magnify-scan: **Investigate: see it all at once**
-
-    ---
-
-    Every other tool answers one question. **Investigate** pulls every value any ChopChopMF tool has computed for a structure - interface scores, pathogenicity, solvent accessibility, motif hits, and more - into one residue-by-residue Chart, so you can spot the connections a single tool never would. See it in action in the [Usage Guide](usage.md#chopchopmf-tools).
+    **Setup**: download, export and session folders in one place. [Setup](usage.md#7-setup)
 
 </div>
 
-## :material-rocket-launch-outline: Getting Started
+## Start here
 
-To get started with ChopChopMF, please follow these steps:
+<div class="grid cards" markdown>
 
-1.  **Installation**: Check the [Installation Guide](installation.md) to add the tool to your ChimeraX environment.
-2.  **Basic Usage**: Visit the [Usage Page](usage.md) to see what Tools ChopChopMF offers you.
-3.  **User-cases**: Here we need you! You found ChopChopMF usefull and you want to share for what and how it was useful? Or what we could improve? Please contact us via [E-mail](mailto:131250917+LUKASinScience@users.noreply.github.com)
+-   **Install**
 
-## :material-link-variant: Quick Links
+    **Tools → More Tools...**, search for **ChopChopMF**, **Install**, restart ChimeraX. [Installation](installation.md)
 
-* **Toolshed Page**: [ChopChopMF on UCSF Toolshed](https://cxtoolshed.rbvi.ucsf.edu/apps/chimeraxchopchopmf){ target="_blank" }
+-   **Open**
 
-* **Documentation**: [:simple-github: GitHub Repository](https://github.com/LUKASinScience/ChopChopMF){ .md-button .md-button--primary target="_blank"}
+    The **ChopChopMF** tab in the ChimeraX toolbar. Every tool has an **Open Guide / Tutorial** button.
 
+-   **Script it**
 
+    `chopchop guide` opens this guide; see [Scripting / CLI](usage.md#8-scripting-cli).
 
----
-*ChopChopMF is a community-contributed tool for UCSF ChimeraX.*
+</div>
+
+## New in 1.6
+
+**AlphaFold Kinome** in the Phospho Sites tool and as `chopchop kinome`: kinase predictions per Ser/Thr site, a worm plot of the trust score, your own phosphosite table and UniProt known sites as comparison, and an experiment shortlist (CSV). Coloring, Crop Structure, TM Helix and the downloads now act only on the chosen model and chain. See the [changelog](https://github.com/LUKASinScience/ChopChopMF/blob/main/CHANGELOG.md).
+
+## Authors and license
+
+Lukas W. Bauer. AGPL-3.0 license. See [Acknowledgements](acknowledgements.md) for contributors and citations.

@@ -14,7 +14,7 @@ will be displayed without the ChimeraX- prefix.
   
   <!-- Synopsis and Description -->
   <Synopsis>ChopChopMF: Multi-functional protein structure analyzation Plugin for ChimeraX</Synopsis>
-  <Description>3D protein structures are crucial for understanding biological function, yet experimental determination is often slow and complex. Computational tools such as AlphaFold now provide rapid predictions, but analyzing and comparing these models to experimental data can be challenging. UCSF ChimeraX offers powerful visualization and analysis features, but its complexity limits accessibility for new users, and complicates workflows due a complicated syntax even for advanced users.ChopChopMF addresses this issue, by adding an intuitive graphical interface to ChimeraX. This interface enables both inexperienced and advanced users to quickly explore and analyze protein structures, by ChopChopMF tools covering topics as: Sequence alignments, AlphaMissense plots, Foldseek, PDBePisa plots and more. License: AGPL-3.0, see LICENSE.</Description>
+  <Description>ChopChopMF adds an intuitive graphical interface to UCSF ChimeraX for fast protein structure analysis, for newcomers and advanced users alike. Toolbar tools cover sequence and missense alignments, AlphaMissense, AlphaFold2 fetch, crop and duplicate, PAE Analysis with interface scores (pDockQ, LIS, ipSAE), PDBePISA, Foldseek, Investigate (Health Check and residue-by-residue chart), Batch Analysis, Structure Compare, and Cell Biology scans: Phospho Sites with AlphaFold Kinome, Signal Peptide, TM Helix, Glyco and Disulfide. A scriptable chopchop command set works headless too. License: AGPL-3.0, see LICENSE.</Description>
   
   <!-- Categories for toolshed listing -->
   <Categories>

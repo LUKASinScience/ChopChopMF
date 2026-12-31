@@ -117,12 +117,11 @@ This file is **not automatically session-specific** - it's tied to the structure
 
 ## :material-toolbox-outline: ChopChopMF Tools
 
-!!! tip "New: interface scores and cross-tool residue notes"
+!!! tip "New in 1.6"
 
-    Two additions worth knowing about before diving in:
-
-    - **PAE Analysis** now has a dedicated **Scores** tab (pDockQ, LIS/cLIS/iLIS, ipSAE, buried area, H-bonds - each with a **Select** button that jumps straight to the residues behind the number) and a **Plots** tab (pLDDT, ipTM/pTM, PAE matrix), on top of the original contact/residue workflow. See [4. Analyze Structure](#4-analyze-structure).
-    - The new **Investigate** tool pulls together, for any residue, every value any ChopChopMF tool has recorded about it (PDBePISA, ChopMissense, PAE Analysis) plus your own free-text notes - a quick way to see which analyses you've already run on a structure, and which are still worth doing. See [Investigate](#4-analyze-structure).
+    - **AlphaFold Kinome** in the **Phospho Sites** tool (and `chopchop kinome`): see [5. Cell Biology](#5-cell-biology).
+    - Coloring, **Crop Structure**, **TM Helix** and the downloads now act only on the model and chain you picked, and no longer change your current selection.
+    - Added since 1.4: **Structure Compare**, **Glyco and Disulfide**, PAE-based domains and the Health Check in **Investigate**, the **Cell Biology** tab in **Batch Analysis**, `chopchop asymmetry` and the whole `chopchop` command set. See [4. Analyze Structure](#4-analyze-structure), [5. Cell Biology](#5-cell-biology) and [8. Scripting / CLI](#8-scripting-cli).
 
 ### :material-routes: Common Workflows
 

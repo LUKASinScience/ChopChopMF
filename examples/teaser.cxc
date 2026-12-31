@@ -1,0 +1,21 @@
+# ChopChopMF teaser: EGFR (UniProt P00533, AlphaFold DB model) colored by confidence, by PAE domain, and by AlphaFold Kinome.
+# Run in ChimeraX with a graphics window and internet:  open examples/teaser.cxc
+close session
+windowsize 720 540
+alphafold fetch P00533
+alphafold pae #1 uniprotId P00533
+view
+zoom 0.95
+movie record size 720,540
+# 1. pLDDT confidence (default AlphaFold coloring)
+turn y 3 60
+wait 60
+# 2. pseudo-rigid domains from the PAE matrix
+alphafold pae #1 colorDomains true
+turn y 3 60
+wait 60
+# 3. phosphosites in the AlphaFold Kinome: tube thickness and color = confidence (ETD)
+chopchop kinome #1
+turn y 3 60
+wait 60
+movie encode teaser.mp4 framerate 20

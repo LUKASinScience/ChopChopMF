@@ -27,3 +27,14 @@ TOOLSHED_RELEASE_NOTES.md
 .claude
 
 CHANGELOG.md
+
+# Teaser films
+examples/*.mp4
+
+# Internal notes
+BAUPLAN.md
+CLAUDE.md
+CLAUDE_shared.md
+claude_idee.md
+claude_progress.md
+local_readme.md
