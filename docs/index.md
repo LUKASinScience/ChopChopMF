@@ -13,9 +13,9 @@ icon: lucide/scissors
 [Install from the Toolshed](https://cxtoolshed.rbvi.ucsf.edu/apps/chimeraxchopchopmf){ .md-button .md-button--primary }
 [Read the guide](usage.md){ .md-button }
 
-![ChopChopMF teaser: toolbar tools applied to the AlphaFold model of EGFR and to hemoglobin 4hhb](assets/teaser.gif)
+![ChopChopMF teaser: all toolbar tools, each with its icon, on EGFR, 1m17 and hemoglobin 4hhb](assets/teaser.gif)
 
-*Teaser: EGFR (UniProt P00533, AlphaFold DB model) and hemoglobin (PDB 4hhb)*
+*Teaser: every toolbar tool in the order of the guide, shown on EGFR (UniProt P00533, AlphaFold DB model), the EGFR kinase domain (PDB 1m17) and hemoglobin (PDB 4hhb)*
 
 ## Why ChopChopMF
 
