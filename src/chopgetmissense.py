@@ -220,6 +220,10 @@ class ChopChopGetMissense(ToolInstance):
         if not uniprot_id:
             self._fail("Please provide a UniProt ID.")
             return
+        from .safe_input import is_uniprot_accession
+        if not is_uniprot_accession(uniprot_id):
+            self._fail(f"'{uniprot_id}' is not a valid UniProt accession (for example P00533).")
+            return
 
         self.session.logger.info(f"Starting download for UniProt ID: {uniprot_id}")
         zip_file_path, extracted_folder = self.download_hotspot_file(uniprot_id, download_dir)

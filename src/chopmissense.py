@@ -185,6 +185,12 @@ class ChopChopMissense(ToolInstance):
             self.session.logger.warning(message)
             show_error(self.tool_window.ui_area, "ChopChopMF", message)
             return
+        from .safe_input import is_uniprot_accession
+        if not is_uniprot_accession(uniprot_id):
+            message = f"'{uniprot_id}' is not a valid UniProt accession (for example P00533)."
+            self.session.logger.warning(message)
+            show_error(self.tool_window.ui_area, "ChopChopMF", message)
+            return
 
         try:
             model_id, chain_id = selected_chain.split(":")

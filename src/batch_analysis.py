@@ -57,6 +57,7 @@ from Qt.QtWidgets import (
 )
 from Qt.QtCore import Qt
 
+from .safe_input import unsafe_for_command
 from .utils import make_scrollable, make_guide_button, show_error, busy_cursor, get_settings
 from . import scoring
 from . import cellbio
@@ -348,6 +349,9 @@ class BatchAnalysis(ToolInstance):
         with busy_cursor(self.run_button):
             for i, path in enumerate(structure_files, 1):
                 self.session.logger.info(f"Batch Analysis: {i}/{len(structure_files)} - {path.name}")
+                if unsafe_for_command(path):
+                    rows.append(["", path.name, "", "", "error: file name contains ; or \" or a control character"] + [""] * 8)
+                    continue
                 try:
                     opened = run(self.session, f'open "{path}"')
                 except Exception as e:
@@ -566,6 +570,9 @@ class BatchAnalysis(ToolInstance):
         with busy_cursor(self.cb_run_button):
             for i, path in enumerate(structure_files, 1):
                 self.session.logger.info(f"Batch Cell Biology: {i}/{len(structure_files)} - {path.name}")
+                if unsafe_for_command(path):
+                    rows.append(["", path.name, "", "error", "file name contains ; or \" or a control character", ""])
+                    continue
                 try:
                     opened = run(self.session, f'open "{path}"')
                 except Exception as e:
